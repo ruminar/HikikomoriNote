@@ -1050,6 +1050,26 @@ test('運営バナーの内容変更と提案の後挿入に親ルートで対�
  assert.equal(root.hasAttribute(notesMarker),true);f.ui.invalidatePaidCards();f.ui.update(settings,'https://note.com/notes');assert.equal(root.hasAttribute(notesMarker),true);
  root.remove();f.ui.invalidatePaidCards();f.ui.update(settings,'https://note.com/notes');assert.equal(root.hasAttribute(notesMarker),false);
 });
+test('notesの追加ラッパーと新しいヘルプリンクでもPC・スマホ提案を検出する',()=>{
+ const help='https://www.help-note.com/hc/ja/articles/61862132738969--about';
+ const html=notesSuggestionHtml.replace('gap-4">','gap-4"><div>').replaceAll('https://note.com/monetization-guide',help)+'</div>';
+ const url='https://note.com/notes';
+ for(const headingId of ['notes-mobile-heading','notes-desktop-heading']){
+  const f=notesPromotionsFixture(html),root=f.doc.getElementById('notes-promotions');
+  const heading=f.doc.getElementById(headingId),other=root.querySelectorAll('summary,h2').find(item=>item!==heading);
+  other.textContent='別の見出し';
+  const settings=f.core.readSettings({...groups(),hideArticleRecommendations:true});
+  f.ui.update(settings,'https://note.com/dashboard');
+  assert.equal(root.hasAttribute(notesMarker),false);
+  f.ui.update(settings,url);
+  assert.equal(root.hasAttribute(notesMarker),true);
+  assert.equal(f.doc.getElementById('actual-posts').hasAttribute(notesMarker),false);
+  for(const link of root.querySelectorAll('a[href]'))link.href=help.replace('www.help-note.com','example.com');
+  f.ui.invalidatePaidCards();f.ui.update(settings,url);
+  assert.equal(root.hasAttribute(notesMarker),false);
+ }
+ assert.match(source('src/content.css'),/> div\.flex\.flex-col\.gap-4 > div > :is\(div[^\n]+section[^\n]+:has\(a:is\([^\n]+61862132738969/);
+});
 test('未知のバナー・本文・通常の記事一覧は投稿一覧の運営案内として隠さない',()=>{
  for(const kind of ['external','missing-label','unknown-layout','body']){
    const f=notesPromotionsFixture(notesBannerHtml),root=f.doc.getElementById('notes-promotions');

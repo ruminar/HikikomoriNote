@@ -1834,15 +1834,22 @@
     }
     function notesSuggestion(group) {
       if (group.tagName !== "DIV" || !hasClasses(group, ["flex", "flex-col", "gap-4"])) return false;
-      return [...group.children].some(block => {
+      function matchesPanel(block, wrapped = false) {
         const desktop = block.tagName === "SECTION" && hasClasses(block, ["hidden", "rounded-lg", "bg-surface-normal", "p-6", "md:block"]);
         const mobile = block.tagName === "DIV" && hasClasses(block, ["border-border-default", "border-b", "bg-background-primary", "md:hidden"]);
         if (!desktop && !mobile) return false;
         const title = desktop ? [...block.children].find(n => n.tagName === "H2") : block.querySelector("summary");
         return title?.textContent.trim() === "あなたへの提案" && [...block.querySelectorAll("a[href]")].some(a => {
-          try { const url = new URL(a.href); return url.origin === "https://note.com" && url.pathname === "/monetization-guide"; } catch { return false; }
+          try {
+            const url = new URL(a.href);
+            return wrapped
+              ? url.origin === "https://www.help-note.com" && /^\/hc\/ja\/articles\/61862132738969(?:-.*)?$/.test(url.pathname)
+              : url.origin === "https://note.com" && url.pathname === "/monetization-guide";
+          } catch { return false; }
         });
-      });
+      }
+      return [...group.children].some(block => matchesPanel(block) ||
+        (block.tagName === "DIV" && [...block.children].some(panel => matchesPanel(panel, true))));
     }
     function syncNotesPromotions(settings, url) {
       let active = false;

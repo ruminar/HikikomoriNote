@@ -135,7 +135,8 @@ form[data-hikikomori-note-search-clear-layout] > [data-name="Field"] { flex: 1; 
 /* 投稿一覧の運営案内エリア。親を先に識別し、PC/スマホ・後挿入も同じCSSで制御する。 */
 [data-hikikomori-note-notes-promotions] > div[class~="hidden"][class~="md:block"],
 [data-hikikomori-note-notes-promotions] > div.flex.flex-col.gap-4 > div[class~="border-border-default"][class~="border-b"][class~="bg-background-primary"][class~="md:hidden"],
-[data-hikikomori-note-notes-promotions] > div.flex.flex-col.gap-4 > section[class~="hidden"][class~="rounded-lg"][class~="bg-surface-normal"][class~="p-6"][class~="md:block"] {
+[data-hikikomori-note-notes-promotions] > div.flex.flex-col.gap-4 > section[class~="hidden"][class~="rounded-lg"][class~="bg-surface-normal"][class~="p-6"][class~="md:block"],
+[data-hikikomori-note-notes-promotions] > div.flex.flex-col.gap-4 > div > :is(div.border-border-default.border-b.bg-background-primary[class~="md:hidden"], section.hidden.rounded-lg.bg-surface-normal.p-6[class~="md:block"]):has(a:is([href="https://www.help-note.com/hc/ja/articles/61862132738969"], [href^="https://www.help-note.com/hc/ja/articles/61862132738969-"])) {
   display: none !important;
 }
 @media (max-width: 1099px) { .hikikomori-note-article-following, .hikikomori-note-article-author, .hikikomori-note-article-author-search, .hikikomori-note-question-following, .hikikomori-note-question-author, .hikikomori-note-question-self { display: none; } }
