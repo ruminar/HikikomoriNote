@@ -1167,6 +1167,23 @@ test('価格のない鍵付きメンバーシップ記事も両モードで余�
   f.ui.update(settings,url);f.ui.stop();assert.equal(wrapper.hasAttribute(paidMarker),false);
  }
 });
+test('価格なしの検索結果は新しい公式鍵を認識し、割引バッジ単独では隠さない',()=>{
+ const f=discountedZeroFixture(),url='https://note.com/search?q=ChatGPT&context=note&mode=search';
+ f.price.parentElement.remove();
+ const svg=f.doc.createElement('svg'),path=f.doc.createElement('path');
+ path.setAttribute('d','M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2m-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2m3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1z');
+ svg.append(path);
+ const settings=f.core.readSettings({...groups(),noteUserId:'ruminar',hidePaidArticles:true});
+ const refresh=value=>{f.ui.invalidatePaidCards();f.ui.update(value,url);};
+ refresh(settings);
+ assert.equal(f.card.hasAttribute(paidMarker),false);
+ f.doc.querySelector('h3').append(svg);refresh(settings);
+ assert.equal(f.card.hasAttribute(paidMarker),true);
+ refresh({...settings,authorDisplayRules:[{userId:'ai_urawaza_lab',displayName:'作者',action:'allow'}]});
+ assert.equal(f.card.hasAttribute(paidMarker),false);
+ refresh(settings);assert.equal(f.card.hasAttribute(paidMarker),true);
+ refresh({...settings,hidePaidArticles:false});assert.equal(f.card.hasAttribute(paidMarker),false);
+});
 test('鍵の後挿入・除去を再評価し、タイトル以外の鍵・絵文字・未知のアイコンは隠さない',()=>{
  const {f,svg,path,card}=membershipFixture(),settings=f.core.readSettings({...groups(),hidePaidArticles:true}),url='https://note.com/search';
  svg.remove();f.ui.update(settings,url);assert.equal(card.hasAttribute(paidMarker),false);
