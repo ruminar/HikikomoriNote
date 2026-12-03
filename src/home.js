@@ -171,6 +171,7 @@
       core.availableGroups(state).forEach((item, index) => {
         const button = document.createElement("button"); button.type = "button"; button.textContent = core.groupSymbols[index];
         button.setAttribute("data-group-id", item.id); button.setAttribute("aria-label", `${button.textContent} ${core.groupName(item)}`);
+        button.setAttribute("data-favorite-touch-drop", "");
         button.setAttribute("aria-pressed", String(item.id === group.id)); button.setAttribute("title", core.groupName(item));
         button.onclick = () => { if (!dragTag) void perform(() => platform.tag({ type: "SELECT_TAG_GROUP", groupId: item.id }), { focusGroup: [id, item.id] }); };
         button.ondragenter = button.ondragover = event => {
@@ -202,6 +203,7 @@
     byId("tags-empty").hidden = tags.length !== 0;
     tags.forEach((tag, index) => {
       const row = document.createElement("li"); row.className = "tag-row"; row.dataset.favoriteKey = core.favoriteKey(tag); row.draggable = true;
+      row.setAttribute("data-favorite-touch-drop", "");
       const name = document.createElement("a");
       name.textContent = typeof tag === "string" || tag.type === "article" ? core.favoriteLabel(tag) : tag.type === "membership" ? `${core.favoriteLabel(tag)} (${tag.userId})` : tag.type === "magazine" ? `${core.favoriteLabel(tag)} (${tag.userId}/${tag.magazineId})` : tag.displayName ? `＠${tag.displayName} (${tag.userId})` : `＠${tag.userId}`;
       if (["magazine", "membership"].includes(tag?.type)) {
@@ -233,11 +235,15 @@
           focusFavorite: { key: core.favoriteKey(tag), index, action: "transfer" }
         });
       }; actions.append(transfer);
-      row.ondragstart = event => {
-        if (busy || uncertain || !core.usesTags(state) || state.tagWarning || state.groupSelectionInvalid || group.id !== state.selectedTagGroupId || !event.dataTransfer) { event.preventDefault(); return; }
-        clearFavoriteDrag(); dragTag = { tag, groupId: group.id, index, selectionRevision: state.groupSelectionRevision };
-        event.dataTransfer.setData("text/plain", core.favoriteKey(tag)); event.dataTransfer.effectAllowed = "move";
+      function startDrag() {
+        if (busy || uncertain || !core.usesTags(state) || state.tagWarning || state.groupSelectionInvalid || group.id !== state.selectedTagGroupId || !row.isConnected) return false;
+        clearFavoriteDrag(); dragTag = { row, tag, groupId: group.id, index, selectionRevision: state.groupSelectionRevision };
         paintFavoriteDropTargets();
+        return true;
+      }
+      row.ondragstart = event => {
+        if (row.hasAttribute("data-favorite-touch-active") || !event.dataTransfer || !startDrag()) { event.preventDefault(); return; }
+        event.dataTransfer.setData("text/plain", core.favoriteKey(tag)); event.dataTransfer.effectAllowed = "move";
       };
       row.ondragover = event => { if (favoriteDragValid()) event.preventDefault(); };
       row.ondrop = event => {
@@ -250,6 +256,7 @@
         void mutateTag({ type: "MOVE_TAG", groupId: source.groupId, tag: source.tag, beforeTag });
       };
       row.ondragend = clearFavoriteDrag;
+      row.append(core.favoriteTouchHandle(row, byId("panel-tags"), scroll, startDrag, () => favoriteDragValid() && dragTag.row === row));
       editor.append(row);
     });
     renderedGroupId = group.id; scroll.scrollTop = favoriteScrolls.get(group.id) ?? 0;
@@ -423,6 +430,7 @@
       focusFavorite: { index: 0 }
     });
   };
+  byId("edit-tags").setAttribute("data-favorite-touch-drop", "");
   byId("edit-tags").ondragover = event => { if (favoriteDragValid()) event.preventDefault(); };
   byId("edit-tags").ondrop = event => {
     if (!favoriteDragValid()) return;

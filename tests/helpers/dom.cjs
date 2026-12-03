@@ -41,4 +41,18 @@ function documentFromHtml(html="") {
  }
  return doc;
 }
-module.exports={documentFromHtml};
+function touchGesture(row) {
+ const handle=row.querySelector("[data-favorite-touch-handle]"), doc=row.ownerDocument;
+ let captured, hit=row;
+ handle.setPointerCapture=id=>{captured=id;};
+ handle.hasPointerCapture=id=>captured===id;
+ handle.releasePointerCapture=()=>{captured=undefined;};
+ doc.elementFromPoint=()=>hit;
+ return {
+  fire(type, target=hit, clientY=30, options={}) {
+   hit=target;
+   return handle.fire(type,{pointerType:"touch",isPrimary:true,pointerId:1,clientX:10,clientY,...options});
+  }
+ };
+}
+module.exports={documentFromHtml,touchGesture};

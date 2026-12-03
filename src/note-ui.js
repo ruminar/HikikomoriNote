@@ -504,6 +504,7 @@
     }
     function bindMenuFavoriteListDrop(list) {
       list.setAttribute("data-menu-favorite-list", "");
+      list.setAttribute("data-favorite-touch-drop", "");
       list.ondragover = event => {
         if (!menuFavoriteDragValid() || event.target?.closest('[data-menu-favorite-item]')) return;
         event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
@@ -516,6 +517,7 @@
       };
     }
     function bindMenuFavoriteGroupDrop(button, groupId) {
+      button.setAttribute("data-favorite-touch-drop", "");
       button.ondragenter = button.ondragover = event => {
         const target = menuFavoriteDropTarget(groupId);
         if (!target) return;
@@ -534,17 +536,23 @@
     }
     function bindMenuFavoriteDrag(row, link, tag, groupId) {
       row.setAttribute("data-menu-favorite-item", "");
+      row.setAttribute("data-favorite-touch-drop", "");
       row.draggable = link.draggable = !adding && !uncertain && !currentSettings.tagWarning && !currentSettings.groupSelectionInvalid;
-      row.ondragstart = event => {
+      function startDrag() {
         if (disposed || adding || uncertain || !currentSettings?.enabled || !core.usesTags(currentSettings) || currentSettings.tagWarning ||
             currentSettings.groupSelectionInvalid || !core.hasFavoriteMenu(currentUrl) || groupId !== currentSettings.selectedTagGroupId ||
-            !row.isConnected || !event.dataTransfer) { event.preventDefault(); return; }
+            !row.isConnected) return false;
         clearMenuFavoriteDrag();
         menuFavoriteDrag = { row, tag, groupId, url: currentUrl, selectionRevision: currentSettings.groupSelectionRevision, groupsRevision: currentSettings.tagGroupsRevision };
-        row.setAttribute("data-favorite-dragging", "");
-        event.dataTransfer.setData("text/plain", core.favoriteKey(tag)); event.dataTransfer.effectAllowed = "move"; paintMenuFavoriteDropTargets();
+        row.setAttribute("data-favorite-dragging", ""); paintMenuFavoriteDropTargets();
+        return true;
+      }
+      row.ondragstart = event => {
+        if (row.hasAttribute("data-favorite-touch-active") || !event.dataTransfer || !startDrag()) { event.preventDefault(); return; }
+        event.dataTransfer.setData("text/plain", core.favoriteKey(tag)); event.dataTransfer.effectAllowed = "move";
       };
       row.ondragend = clearMenuFavoriteDrag;
+      row.append(core.favoriteTouchHandle(row, menu, row.parentElement, startDrag, () => menuFavoriteDragValid() && menuFavoriteDrag.row === row));
       const position = event => {
         const tags = core.selectedGroup(currentSettings).tags, index = tags.findIndex(item => core.favoriteKey(item) === core.favoriteKey(tag));
         if (index < 0) return null;

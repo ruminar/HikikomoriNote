@@ -47,6 +47,15 @@ footer { font-size: 13px; color: var(--muted); margin-top: 24px; }
 .tag-editor { list-style: none; padding: 0 0 24px; min-height: 48px; }
 .tag-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
 .tag-row[draggable="true"] { cursor: grab; }
+[data-favorite-touch-handle] { display: none; }
+[data-favorite-touch-handle]::before { content: "⠿"; }
+@media (any-pointer: coarse) {
+  .tag-row[draggable="true"] > [data-favorite-touch-handle] {
+    display: grid; place-items: center; order: -1; flex: 0 0 44px; min-height: 44px;
+    touch-action: none; user-select: none; cursor: grab;
+  }
+  #panel-tags .tag-row > .tag-name { flex: 1 1 120px; }
+}
 .tag-name { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .tag-row button { padding: 6px 10px; }
 .warning { background: var(--warning-bg); border: 1px solid var(--warning-border); padding: 16px; border-radius: 8px; }

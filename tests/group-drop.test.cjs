@@ -1,6 +1,7 @@
 "use strict";
 const { test } = require("node:test"), assert = require("node:assert/strict");
 const homeFixture = require("./helpers/home.cjs"), settings = require("./helpers/settings.cjs");
+const { touchGesture } = require("./helpers/dom.cjs");
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const plain = value => JSON.parse(JSON.stringify(value));
 const items = ["SampleTag", { type: "user", userId: "sample_author", displayName: "Sample" },
@@ -18,6 +19,28 @@ async function fixture(patch = {}, options = {}) {
   };
   return Object.assign(f, { n, group, drag });
 }
+test("Androidの設定画面はつまみで移動・削除でき、タップとキャンセルでは保存しない", async () => {
+  const f = await fixture(), row = () => f.n("edit-tags").children[0];
+  let touch = touchGesture(row());
+  touch.fire("pointerdown", row(), 5);
+  touch.fire("pointerup", f.group("group1"), 6);
+  assert.equal(f.group("group1").textContent, "①");
+  touch.fire("pointerdown", row(), 5);
+  touch.fire("pointermove", f.group("group1"));
+  assert.equal(f.group("group1").textContent, "🗑");
+  touch.fire("pointercancel");
+  assert.equal(f.group("group1").textContent, "①");
+  assert.deepEqual(f.state.tagGroups[0].tags, items);
+  touch.fire("pointerdown", row(), 5);
+  touch.fire("pointermove", f.group("group2"));
+  touch.fire("pointerup", f.group("group2")); await flush();
+  assert.deepEqual(f.state.tagGroups[1].tags, [items[0]]);
+  touch = touchGesture(row());
+  touch.fire("pointerdown", row(), 5);
+  touch.fire("pointermove", f.group("group1"));
+  touch.fire("pointerup", f.group("group1")); await flush();
+  assert.deepEqual(f.state.tagGroups[0].tags, items.slice(2));
+});
 test("設定画面の全5種を別番号へドロップして末尾へ移動し、選択グループ・共通宛先を維持", async () => {
   for (let index = 0; index < items.length; index++) {
     const state = settings(items); state.tagGroups[1].tags = ["Existing"];

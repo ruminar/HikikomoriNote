@@ -1,6 +1,6 @@
 "use strict";
 const { test } = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm"), path = require("node:path");
-const { documentFromHtml } = require("./helpers/dom.cjs"), settingsData = require("./helpers/settings.cjs");
+const { documentFromHtml, touchGesture } = require("./helpers/dom.cjs"), settingsData = require("./helpers/settings.cjs");
 const source = name => fs.readFileSync(path.join(__dirname, "..", "src", name + ".js"), "utf8");
 const plain = value => JSON.parse(JSON.stringify(value)), flush = () => new Promise(resolve => setImmediate(resolve));
 const items = ["SampleTag", { type: "user", userId: "sample_author", displayName: "Sample" },
@@ -14,6 +14,7 @@ async function fixture(patch = {}, options = {}) {
   const core = c.HikikomoriNote; let stored = { ...settingsData(plain(items)), tagSchemaVersion: 6, ...patch }, state = core.readSettings(stored);
   let url = options.url || "https://note.com/following", handler, writes = 0, checks = 0;
   const calls = [], doc = documentFromHtml(html), win = { wide: !options.mobile, matchMedia: q => ({ matches: q.includes("max-width") ? !win.wide : win.wide }), getComputedStyle: () => ({ display: "block" }) };
+  doc.defaultView = options.animationWindow;
   const windowEvents = new Map();
   win.addEventListener = (type, listener) => windowEvents.set(type, listener);
   win.removeEventListener = type => windowEvents.delete(type);
@@ -73,6 +74,48 @@ async function fixture(patch = {}, options = {}) {
     changed(patch) { stored = { ...stored, ...patch }; state = core.readSettings(stored); ui.update(state, url); }
   };
 }
+test("Androidのハンバーガーはタッチで並べ替え・移動・削除し、閉じた後のドロップを無視する", async () => {
+  const f = await fixture({}, { mobile: true, url: "https://note.com/search?q=SampleTag" });
+  const toggle = f.doc.querySelector('[class="hikikomori-note-mobile-toggle"]');
+  toggle.onclick();
+  const drag = (index, hint, y = 30) => {
+    const row = f.rows()[index], touch = touchGesture(row);
+    touch.fire("pointerdown", row, 5);
+    touch.fire("pointermove", hint, y);
+    assert.equal(f.group("group1").textContent, "🗑");
+    return touch;
+  };
+  const second = f.rows()[1];
+  drag(0, second).fire("pointerup", second); await flush();
+  assert.deepEqual(f.state.tagGroups[0].tags, [items[1], items[0], ...items.slice(2)]);
+  const from = drag(0, f.group("group2"));
+  toggle.onclick();
+  from.fire("pointerup", f.group("group2")); await flush();
+  assert.equal(f.calls.length, 1);
+  toggle.onclick();
+  drag(0, f.group("group2")).fire("pointerup", f.group("group2")); await flush();
+  assert.deepEqual(f.state.tagGroups[1].tags, [items[1]]);
+  drag(0, f.group("group1")).fire("pointerup", f.group("group1")); await flush();
+  assert.deepEqual(f.state.tagGroups[0].tags, items.slice(2));
+});
+test("タッチで一覧の端を指している間だけスクロールし、キャンセルで止まる", async () => {
+  const frames = new Map(); let id = 0;
+  const animationWindow = {
+    requestAnimationFrame(callback) { frames.set(++id, callback); return id; },
+    cancelAnimationFrame(id) { frames.delete(id); }
+  };
+  const f = await fixture({}, { mobile: true, scrollLayout: true, animationWindow });
+  f.doc.querySelector('[class="hikikomori-note-mobile-toggle"]').onclick();
+  const row = f.rows()[0], list = row.parentElement, touch = touchGesture(row);
+  list.scrollHeight = 280;
+  touch.fire("pointerdown", row, 160);
+  touch.fire("pointermove", row, 214);
+  const [[frame, tick]] = frames;
+  frames.delete(frame); tick();
+  assert.equal(list.scrollTop, 12); assert.equal(frames.size, 1);
+  touch.fire("pointercancel");
+  assert.equal(frames.size, 0); assert.equal(f.writes, 0);
+});
 test("TLの全5種を別番号へ移動し、現在番号を🗑にする。通常同期でドラッグが途切れない", async () => {
   for (let index = 0; index < items.length; index++) {
     const groups = settingsData(plain(items)).tagGroups; groups[1].tags = ["Existing"];

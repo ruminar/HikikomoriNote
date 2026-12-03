@@ -519,8 +519,81 @@
   function settingsToken(settings) {
     return JSON.stringify([transferSettings(settings), settings.groupSelectionRevision, settings.tagGroupsRevision, settings.authorDisplayRevision ?? 0]);
   }
+  function favoriteTouchHandle(row, host, scroll, start, valid) {
+    const doc = row.ownerDocument, win = doc.defaultView;
+    const handle = doc.createElement("span");
+    handle.setAttribute("data-favorite-touch-handle", "");
+    handle.setAttribute("aria-hidden", "true");
+    let pointer, target, frame;
+    function hitTest() {
+      const hit = doc.elementFromPoint(pointer.x, pointer.y);
+      const drop = hit?.closest("[data-favorite-touch-drop]");
+      const next = drop && host.contains(drop) ? drop : null;
+      if (target !== next) target?.ondragleave?.({ relatedTarget: hit });
+      target = next;
+      return hit;
+    }
+    function dragEvent(hit) {
+      return { target: hit, clientY: pointer.y, preventDefault() {}, stopPropagation() {} };
+    }
+    function finish(hit, commit = false) {
+      const event = dragEvent(hit), drop = target, { id, dragging } = pointer;
+      pointer = target = undefined;
+      if (frame !== undefined) { win.cancelAnimationFrame(frame); frame = undefined; }
+      row.removeAttribute("data-favorite-touch-active");
+      if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+      if (!dragging) return;
+      if (commit && valid()) drop?.ondrop?.(event);
+      if (valid()) row.ondragend?.();
+    }
+    function updateTarget() {
+      if (!valid()) { finish(); return; }
+      const hit = hitTest();
+      target?.ondragover?.(dragEvent(hit));
+      if (!win || !hit || !scroll?.contains(hit)) return;
+      const { top, bottom } = scroll.getBoundingClientRect();
+      const edge = Math.min(36, (bottom - top) / 3);
+      const step = pointer.y < top + edge ? -12 : pointer.y > bottom - edge ? 12 : 0;
+      if (step && (step < 0 ? scroll.scrollTop > 0 : scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight)) {
+        frame = win.requestAnimationFrame(() => {
+          frame = undefined;
+          if (valid()) scroll.scrollTop += step;
+          updateTarget();
+        });
+      }
+    }
+    handle.addEventListener("pointerdown", event => {
+      if (event.pointerType !== "touch" || !event.isPrimary || pointer || !row.draggable) return;
+      handle.setPointerCapture(event.pointerId);
+      row.setAttribute("data-favorite-touch-active", "");
+      pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
+      event.preventDefault();
+    });
+    handle.addEventListener("pointermove", event => {
+      if (pointer?.id !== event.pointerId) return;
+      if (!pointer.dragging) {
+        if (Math.hypot(pointer.x - event.clientX, pointer.y - event.clientY) < 8) return;
+        if (!start()) { finish(); return; }
+        pointer.dragging = true;
+      }
+      pointer.x = event.clientX; pointer.y = event.clientY;
+      if (frame !== undefined) { win.cancelAnimationFrame(frame); frame = undefined; }
+      updateTarget();
+    });
+    handle.addEventListener("pointerup", event => {
+      if (pointer?.id !== event.pointerId) return;
+      pointer.x = event.clientX; pointer.y = event.clientY;
+      const hit = pointer.dragging && valid() ? hitTest() : null;
+      finish(hit, Boolean(hit));
+    });
+    for (const type of ["pointercancel", "lostpointercapture"]) handle.addEventListener(type, event => {
+      if (pointer?.id === event.pointerId) finish();
+    });
+    handle.addEventListener("contextmenu", event => event.preventDefault());
+    return handle;
+  }
   globalThis.HikikomoriNote = Object.freeze({ settingsKey, isHome, isDashboard, shouldRedirect, normalizeUserId, readSettings, profileUrl,
-    modeOf, operationModes, availableGroups, selectedGroupId, groupSymbols, themeOf, usesTags, usesFollowing, usesLogoBack,
+    modeOf, operationModes, availableGroups, selectedGroupId, groupSymbols, themeOf, usesTags, usesFollowing, usesLogoBack, favoriteTouchHandle,
     exportSettings, parseSettingsExport, inspectSettingsImport, settingsToken, authorId, authorName, isSelf, authorRule, authorLabel, sortAuthors,
     favorite, favoriteKey, favoriteLabel, favoriteUrl, favoriteClickPosition, authorSearchUrl, searchedAuthor, favoriteUser, favoriteMagazine, favoriteMembership, favoriteArticle, articleAddress, favoriteSchema, bookIconPath, membershipIconPath, membershipPage, questionPage,
     normalizeTag, normalizeTagCandidates, bulkFavorite, bulkFavoriteCandidates, addableTag, inspectTags, tagUrl, articleSearchTabUrl, pageKind, hasFavoriteMenu, isArticle, isPreviewArticle, groupIds, groupName, normalizeGroupName, selectedGroup, defaultSettings });
