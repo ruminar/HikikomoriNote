@@ -56,7 +56,9 @@ test('不正なスカラーだけを無視し、未知項目や内部番号を�
 });
 test('お気に入り4種類を順序どおり対応し、不正・重複・未知プロパティだけを無視',async()=>{
  const f=backend();const r=await f.load({tagGroups:[{id:'group2',name:'Second',items:[tag,user,{...magazine,extra:true},membership,{...user,userId:'SAMPLE_AUTHOR'},{type:'tag',tag:''},{type:'other'}]}]});assert.deepEqual(f.state.tagGroups[1].tags,['SampleTag',user,magazine,membership]);assert.equal(f.state.tagSchemaVersion,5);assert.equal(r.importReport.ignored.length,4);assert.equal(f.state.selectedTagGroupId,'group1');assert.equal(f.state.tagGroups[1].name,'Second');
- const out=JSON.parse(f.core.exportSettings(f.core.readSettings(f.state)));assert.equal(out.schemaVersion,7);assert.equal(out.settings.theme,'system');assert.deepEqual(out.settings.tagGroups[1].items,[tag,user,magazine,membership]);assert.deepEqual(plain(f.core.parseSettingsExport(JSON.stringify(out)).tagGroups[1].tags),f.state.tagGroups[1].tags);
+ const json=f.core.exportSettings(f.core.readSettings(f.state)),out=JSON.parse(json);
+ assert.equal(json,JSON.stringify(out));assert.equal(out.schemaVersion,7);assert.equal(out.settings.theme,'system');assert.deepEqual(out.settings.tagGroups[1].items,[tag,user,magazine,membership]);
+ for(const text of [json,JSON.stringify(out,null,2)])assert.deepEqual(plain(f.core.parseSettingsExport(text).tagGroups[1].tags),f.state.tagGroups[1].tags);
 });
 test('全件不正の非空配列では既存一覧を維持し、グループ名の有効変更だけを適用',async()=>{
  const rule={userId:'keep_author',displayName:'Keep',action:'allow'},f=backend({authorDisplayRules:[rule]});f.state.tagGroups[0].tags=['Keep'];const r=await f.load({tagGroups:[{id:'group1',name:'New',items:[null,{type:'bad'}]}],authorDisplayRules:[{userId:'settings',displayName:'',action:'allow'}]});assert.deepEqual(f.state.tagGroups[0].tags,['Keep']);assert.equal(f.state.tagGroups[0].name,'New');assert.deepEqual(f.state.authorDisplayRules,[rule]);assert.ok(r.importReport.ignored.some(x=>x.reason.includes('現在値を維持')));

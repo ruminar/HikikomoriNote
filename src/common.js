@@ -373,7 +373,7 @@
     const value = transferSettings(settings);
     value.tagGroups = value.tagGroups.map(group => ({ id: group.id, name: group.name, items: group.tags.map(item => typeof item === "string" ? { type: "tag", tag: item } : item) }));
     const schemaVersion = value.tagGroups.length === 8 ? 9 : value.tagGroups.some(group => group.items.some(item => item.type === "article")) ? 8 : 7;
-    const json = JSON.stringify({ format: "hikikomori-note-settings", schemaVersion, settings: value }, null, 2);
+    const json = JSON.stringify({ format: "hikikomori-note-settings", schemaVersion, settings: value });
     if (json.length > 1048576) throw new Error("設定JSONは1,048,576文字以内で入力してください。");
     return json;
   }
