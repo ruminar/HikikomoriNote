@@ -119,20 +119,22 @@
           <ul id="authors-allowed" class="author-list"></ul>
         </section>
         <section id="panel-transfer" aria-labelledby="transfer-heading" hidden>
-          <h2 id="transfer-heading">設定の書き出しと読み込み</h2>
+          <h2 id="transfer-heading">設定の移行</h2>
           <p>設定をJSON形式で別のブラウザや端末に持ち運べます。</p>
-          <div class="settings-actions">
+          <div class="settings-actions transfer-actions">
             <button id="export-settings" type="button" disabled>設定の書き出し</button>
             <button id="clear-settings-json" class="secondary" type="button" disabled>クリア</button>
+            <button id="save-settings-file" class="secondary settings-file-action" type="button" disabled>設定をファイルに保存</button>
           </div>
-          <p class="muted">保存済みの設定を書き出します。未保存の入力は含みません。</p>
           <label for="settings-json">設定JSON</label>
-          <textarea id="settings-json" rows="12" maxlength="1048576" spellcheck="false" autocomplete="off" aria-describedby="transfer-validation" placeholder="ここに設定JSONを貼り付けてください。書き出し時もここに表示されます。"></textarea>
-          <p id="transfer-validation" class="muted" role="status">設定JSONを入力してください。</p>
-          <div class="settings-actions">
+          <textarea id="settings-json" rows="6" maxlength="1048576" spellcheck="false" autocomplete="off" aria-describedby="transfer-validation" placeholder="ここに設定JSONを貼り付けてください。書き出し時もここに表示されます。"></textarea>
+          <div class="settings-actions transfer-actions">
             <button id="copy-settings" class="secondary" type="button" disabled>コピー</button>
             <button id="import-settings" type="button" disabled>設定の読み込み</button>
+            <button id="load-settings-file" class="secondary settings-file-action" type="button" disabled>設定をファイルから読み込み</button>
+            <input id="settings-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
           </div>
+          <p id="transfer-validation" class="muted" role="status">設定JSONを入力してください。</p>
           <pre id="transfer-report" class="transfer-report" aria-label="設定JSONの適用・無視した項目"></pre>
           <p id="transfer-status" class="muted" role="status" aria-live="polite"></p>
           <p class="muted">読み込みは、書かれている有効な対応項目だけを上書きします。省略・不正・未対応の項目は現在値を維持します。指定された一覧は有効な項目で置き換え、空配列は解除として扱います。おしゃべりnoteの共通設定と、形式名・版番号を省略した手書きJSONも読み込めます。Ollama等の専用項目は取り込みません。記事を含む書き出しは形式8、含まない場合は従来の形式7です。記事を含むJSONの読み戻し先は0.3.3以降を使用してください。旧版や他の拡張が記事形式に対応しているか確認してください。</p>

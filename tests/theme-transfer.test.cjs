@@ -60,6 +60,58 @@ test('お気に入り4種類を順序どおり対応し、不正・重複・未�
  assert.equal(json,JSON.stringify(out));assert.equal(out.schemaVersion,7);assert.equal(out.settings.theme,'system');assert.deepEqual(out.settings.tagGroups[1].items,[tag,user,magazine,membership]);
  for(const text of [json,JSON.stringify(out,null,2)])assert.deepEqual(plain(f.core.parseSettingsExport(text).tagGroups[1].tags),f.state.tagGroups[1].tags);
 });
+test('設定ファイルだけを2スペースで整形し、既存のテキスト入力を保持する', async () => {
+ const f = homeFixture({state:{theme:'dark'}}); await flush();
+ const text = f.nodes.get('settings-json'), saved = [];
+ text.value = '手入力中';
+ f.document.body = f.document.root;
+ const create = f.document.createElement;
+ f.document.createElement = function(tag) {
+  const node = create.call(this,tag);
+  if (tag === 'a') node.click = () => saved.push(node.download);
+  return node;
+ };
+ let blob, revoked;
+ f.c.Blob = Blob;
+ f.c.URL = class extends URL {
+  static createObjectURL(value) { blob = value; return 'blob:settings'; }
+  static revokeObjectURL(value) { revoked = value; }
+ };
+ f.c.setTimeout = callback => callback();
+ await f.nodes.get('save-settings-file').onclick();
+ const json = await blob.text(), core = f.c.HikikomoriNote;
+ const compact = core.exportSettings(core.readSettings(f.state));
+ assert.equal(json, JSON.stringify(JSON.parse(compact), null, 2));
+ assert.equal(saved[0], JSON.parse(json).format + '.json');
+ assert.equal(revoked, 'blob:settings');
+ assert.equal(text.value, '手入力中'); assert.equal(f.confirmations.length, 0);
+ await f.nodes.get('export-settings').onclick();
+ assert.equal(text.value, compact);
+ await f.nodes.get('copy-settings').onclick();
+ assert.equal(f.copies.at(-1), compact);
+});
+test('ファイルからの読み込みはJSON欄と既存確認を通し、失敗時は設定を保持する', async () => {
+ const f = homeFixture({state:{theme:'system'},confirm:()=>false}); await flush();
+ const input = f.nodes.get('settings-file'), text = f.nodes.get('settings-json');
+ const core = f.c.HikikomoriNote;
+ const json = JSON.stringify(JSON.parse(core.exportSettings(core.readSettings({...f.state,theme:'dark'}))),null,2);
+ text.maxLength = 1048576;
+ const select = value => { input.files = [new Blob([value])]; return input.onchange(); };
+ await select(json);
+ assert.equal(text.value, json); assert.equal(f.state.theme, 'system'); assert.equal(f.confirmations.length, 1);
+ f.options.confirm = () => true;
+ await select(json);
+ assert.equal(f.state.theme, 'dark'); assert.equal(f.confirmations.length, 2);
+ input.files = [{size:10,text:async()=>{throw Error('読み取りエラー');}}];
+ await input.onchange();
+ assert.equal(text.value, json); assert.match(f.nodes.get('transfer-status').textContent, /読み取りエラー/);
+ input.files = [{size:4000000,text:async()=>{throw Error('実行してはいけない');}}];
+ await input.onchange();
+ assert.equal(text.value, json); assert.match(f.nodes.get('transfer-status').textContent, /1,048,576/);
+ await select('{broken');
+ assert.match(f.nodes.get('transfer-validation').textContent,/JSON/);
+ assert.equal(f.state.theme, 'dark'); assert.equal(f.confirmations.length, 2);
+});
 test('全件不正の非空配列では既存一覧を維持し、グループ名の有効変更だけを適用',async()=>{
  const rule={userId:'keep_author',displayName:'Keep',action:'allow'},f=backend({authorDisplayRules:[rule]});f.state.tagGroups[0].tags=['Keep'];const r=await f.load({tagGroups:[{id:'group1',name:'New',items:[null,{type:'bad'}]}],authorDisplayRules:[{userId:'settings',displayName:'',action:'allow'}]});assert.deepEqual(f.state.tagGroups[0].tags,['Keep']);assert.equal(f.state.tagGroups[0].name,'New');assert.deepEqual(f.state.authorDisplayRules,[rule]);assert.ok(r.importReport.ignored.some(x=>x.reason.includes('現在値を維持')));
 });
