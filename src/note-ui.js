@@ -1236,7 +1236,8 @@
       if (core.pageKind(url)?.type === "tag") return true;
       try {
         const page = new URL(url);
-        return page.origin === "https://note.com" && /^\/notes\/viewed\/?$/.test(page.pathname);
+        if (page.origin !== "https://note.com") return false;
+        return /^\/notes\/viewed\/?$/.test(page.pathname) || /^\/contest\/[^/]+\/?$/.test(page.pathname);
       } catch { return false; }
     }
     function isPaidMagazineCard(card, settings) {
@@ -2588,11 +2589,17 @@
       if (!root || ![...root.querySelectorAll("h2")].some(h => h.textContent.trim() === "ここから先は")) return null;
       const author = headerAuthor(article, userId);
       if (!author) return null;
+      const yenPrice = /^¥\s*[1-9]\d*(?:,\d{3})*\s*$/;
       for (const block of root.querySelectorAll("section")) {
         if (!visible(block)) continue;
         const buttons = [...block.querySelectorAll('button[data-name="Button"]')].filter(b => b.getAttribute("type") === "button" && visible(b));
         const purchase = buttons.some(b => b.textContent.trim() === "購入手続きへ");
-        if (purchase && [...block.querySelectorAll("span")].some(n => /^¥\s*[1-9]\d*(?:,\d{3})*\s*$/.test(n.textContent.trim()) && visible(n))) return author;
+        if (purchase && [...block.querySelectorAll("span")].some(n => yenPrice.test(n.textContent.trim()) && visible(n))) return author;
+        const pricedPurchase = buttons.some(button => [...button.querySelectorAll("span")].some(label => {
+          const price = /^(?:拡散で応援して購入|定価で購入)\s*[：:]\s*(¥.*)$/.exec(label.textContent.trim())?.[1];
+          return price && yenPrice.test(price) && visible(label);
+        }));
+        if (pricedPurchase) return author;
         if (!["flex", "flex-col", "rounded-lg", "border", "border-border-strong", "px-4"].every(c => block.classList.contains(c))) continue;
         const join = buttons.some(b => b.textContent.trim() === "参加手続きへ");
         const membership = [...block.querySelectorAll("a[href]")].some(a => {

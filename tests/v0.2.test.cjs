@@ -2638,6 +2638,28 @@ test('タグの新構造の300円カードを全モード・tagとhashtagで隠�
   f.ui.update(settings,'https://note.com/notes/purchased');assert.equal(card.hasAttribute(paidMarker),false);f.ui.update(settings,url);f.ui.stop();assert.equal(card.hasAttribute(paidMarker),false);
  }
 });
+test('投稿企画の既定・新着・人気・急上昇で有料カードを隠す',()=>{
+ const url='https://note.com/contest/AIで広がった2026';
+ for(const suffix of ['', '?f=new', '?f=popular', '?f=hot']){
+  const f=viewedFixture(),card=f.doc.getElementById('viewed-card'),free=f.doc.getElementById('viewed-free');
+  const settings=f.core.readSettings({...groups(),hidePaidArticles:true,noteUserId:'ruminar'});
+  f.ui.update(settings,url+suffix);
+  assert.equal(card.hasAttribute(paidMarker),true,suffix);
+  assert.equal(free.hasAttribute(paidMarker),false);
+  f.ui.update({...settings,authorDisplayRules:[{userId:'yeku',displayName:'Sample',action:'allow'}]},url+suffix);
+  assert.equal(card.hasAttribute(paidMarker),false);
+  f.ui.update(settings,url+suffix);
+  assert.equal(card.hasAttribute(paidMarker),true);
+  f.ui.update({...settings,hidePaidArticles:false},url+suffix);
+  assert.equal(card.hasAttribute(paidMarker),false);
+ }
+ const f=viewedFixture(),card=f.doc.getElementById('viewed-card');
+ const settings=f.core.readSettings({...groups(),hidePaidArticles:true});
+ for(const otherUrl of ['https://note.com/contest',url+'/admin','https://example.org/contest/sample']){
+  f.ui.update(settings,otherUrl);
+  assert.equal(card.hasAttribute(paidMarker),false);
+ }
+});
 test('タグの新カードでも作者の表示許可と解除を反映し、作者不一致には許可を流用しない',()=>{
  const f=tagModernPaidFixture(),card=f.doc.getElementById('viewed-card'),url='https://note.com/tag/Tag',settings=f.core.readSettings({...groups(),hidePaidArticles:true,noteUserId:'ruminar',authorDisplayRevision:0,authorDisplayRules:[{userId:'yeku',displayName:'Sample',action:'allow'}]});
  f.ui.update(settings,url);assert.equal(card.hasAttribute(paidMarker),false);

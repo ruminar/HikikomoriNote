@@ -132,6 +132,34 @@ test('ラベルや罫線がない公式の単品購入欄は、同じ欄に表�
   assert.equal(Boolean(f.doc.querySelector('dialog')),variant==='paid',variant);
  }
 });
+test('公式の割引購入欄は購入ボタン内の表示中の正の円価格を検出する',()=>{
+ const variants=[
+  ['拡散で応援して購入：¥13,000',true],
+  ['定価で購入：¥15,000',true],
+  ['定価で購入：¥0',false],
+  ['定価で購入',false],
+  ['チップで応援する：¥300',false],
+  ['定価で購入：¥15,000',false,'hiddenLabel'],
+  ['定価で購入：¥15,000',false,'hiddenButton'],
+  ['定価で購入：¥15,000',false,'nonOfficialButton'],
+  ['定価で購入：¥15,000',false,'outsidePaywall']
+ ];
+ for(const [text,expected,variant] of variants){
+  const f=ui(articleHtml,{hidePaidArticles:true});
+  fillArticle(f);
+  const button=f.doc.getElementById('buy'),label=f.doc.createElement('span');
+  f.doc.getElementById('price').remove();
+  button.textContent='';
+  label.textContent=text;
+  button.append(label);
+  if(variant==='hiddenLabel')label.hidden=true;
+  if(variant==='hiddenButton')button.hidden=true;
+  if(variant==='nonOfficialButton')button.removeAttribute('data-name');
+  if(variant==='outsidePaywall')f.doc.getElementById('note-body').append(button);
+  f.update();
+  assert.equal(Boolean(f.doc.querySelector('dialog')),expected,variant??text);
+ }
+});
 test('3択の非表示・表示許可でIDと表示名を保存し、選択なし・Escapeは保存しない',async()=>{
  for(const action of ['hide','allow']){const f=ui(articleHtml,{hidePaidArticles:true});fillArticle(f);f.update();const dialog=f.doc.querySelector('dialog');await dialog.querySelectorAll('button')[action==='hide'?0:1].onclick();await flush();assert.equal(f.backend.state.authorDisplayRules[0].action,action);assert.equal(f.backend.state.authorDisplayRules[0].userId,'yeku');assert.equal(f.backend.state.authorDisplayRules[0].displayName,'YeKu@「知る」を優しさに。');assert.equal(f.doc.querySelector('dialog'),null);}
  const f=ui(articleHtml,{hidePaidArticles:true});fillArticle(f);f.update();f.doc.querySelector('dialog').fire('cancel');assert.equal(f.doc.querySelector('dialog'),null);assert.equal(f.backend.writes,0);f.control.invalidatePaidCards();f.update();assert.equal(f.doc.querySelector('dialog'),null);
