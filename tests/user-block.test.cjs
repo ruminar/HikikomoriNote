@@ -35,7 +35,7 @@ function fixture(html = "", patch = {}) {
   const routing = context.HikikomoriNoteRouting.createController({
     load: async () => stored, store: async next => { stored = next; }, setRules: async () => {}
   });
-  return { core, doc, win, raw, control, moves, routing, stored: () => stored };
+  return { context, core, doc, win, raw, control, moves, routing, stored: () => stored };
 }
 
 function articleCard(id, user, variant = "grid-rows-subgrid") {
@@ -184,4 +184,88 @@ test("混在の通知と返信、後挿入、DOM再利用で対象部分だけ�
   assert.equal(link.href, "https://note.com/friend/n/n123");
   f.control.stop();
   assert.ok(!byId("single").hasAttribute(hidden) && !byId("blocked-avatar").hasAttribute(disabled));
+});
+
+test("作者設定のhidden変更で再描画が循環せず、拡張が後から作ったリンクは制限する", async () => {
+  const f = fixture('<aside class="lg:w-96"><div><h1 id="name"></h1><span data-name="avatar"></span><a href="/ruminar/followings"></a><a href="/ruminar/followers"></a></div></aside>');
+  const { context, doc, win } = f;
+  doc.getElementById("name").textContent = "作者";
+  doc.addEventListener = () => {};
+  doc.removeEventListener = () => {};
+  win.addEventListener = () => {};
+  win.removeEventListener = () => {};
+  win.matchMedia = () => ({ matches: false });
+  win.getComputedStyle = () => ({ display: "block", visibility: "visible" });
+  let notify, hiddenWrites = 0, blockFlushes = 0, noteUpdates = 0;
+  const observed = new Set();
+  const create = doc.createElement.bind(doc);
+  doc.createElement = tag => {
+    const node = create(tag);
+    if (tag !== "button") return node;
+    let value = node.hidden;
+    Object.defineProperty(node, "hidden", {
+      get: () => value,
+      set(next) {
+        value = next;
+        if (!node.isConnected || !node.hasAttribute("data-author-refresh") || !observed.has("hidden")) return;
+        // HTMLのboolean属性は同じ値を書き込んだ場合もMutationRecordになる。
+        if (++hiddenWrites <= 8) queueMicrotask(() => notify([{ target: node, type: "attributes", attributeName: "hidden" }]));
+      }
+    });
+    return node;
+  };
+  const module = context.HikikomoriNoteUserBlock;
+  const uiModule = context.HikikomoriNoteUi;
+  Object.assign(context, {
+    location: { href: "https://note.com/ruminar" }, queueMicrotask,
+    MutationObserver: class {
+      constructor(callback) { notify = callback; }
+      observe(_, options) { options.attributeFilter.forEach(attribute => observed.add(attribute)); }
+    },
+    setInterval: () => 1, clearInterval() {},
+    HikikomoriNotePlatform: {
+      isAvailable: () => true, load: async () => f.raw, subscribe() {},
+      homeUrl: () => "moz-extension://extension/home.html"
+    },
+    HikikomoriNoteUserBlock: {
+      create(...args) {
+        const control = module.create(...args);
+        return { ...control, flush() { blockFlushes++; control.flush(); } };
+      }
+    },
+    HikikomoriNoteUi: {
+      ...uiModule,
+      create(...args) {
+        const control = uiModule.create(...args);
+        return { ...control, update(...params) { noteUpdates++; control.update(...params); } };
+      }
+    }
+  });
+  context.window = win;
+  context.document = doc;
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, "../src/content.js"), "utf8"), context);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  assert.ok(doc.querySelector("button[data-author-refresh]"), "作者設定欄を描画する");
+  assert.ok(hiddenWrites < 3, `再確認ボタンの属性更新が ${hiddenWrites} 回反復した`);
+
+  const owned = doc.createElement("div");
+  owned.setAttribute("data-hikikomori-note-owned", "");
+  const favorite = doc.createElement("a");
+  favorite.href = "https://note.com/search?q=from%3A%40blocked%20";
+  owned.append(favorite);
+  doc.body.append(owned);
+  const before = blockFlushes;
+  const updatesBefore = noteUpdates;
+  notify([{ type: "childList", target: doc.body, addedNodes: [owned], removedNodes: [] }]);
+  await settle();
+  assert.equal(favorite.hasAttribute("href"), false);
+  assert.ok(blockFlushes > before, "拡張の変更でもリンク制御は動く");
+  assert.equal(noteUpdates, updatesBefore, "拡張の変更は既存UIを再描画しない");
+  assert.ok(hiddenWrites < 3, "リンク制御から作者設定を再描画しない");
+
+  const official = doc.querySelector("aside");
+  notify([{ type: "attributes", target: official, attributeName: "class" }]);
+  await settle();
+  assert.equal(noteUpdates, updatesBefore + 1, "note側の変更は引き続き再同期する");
 });

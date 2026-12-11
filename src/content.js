@@ -88,6 +88,8 @@
   let interval;
   let observer;
   let scheduled = false;
+  let noteSyncPending = false;
+  let syncedUrl;
   let blockedPage = false;
   let logoBackPending = false;
   async function logoBack() {
@@ -154,26 +156,46 @@
     if (enabled() && core.shouldRedirect(location.href, settings)) location.replace(platform.homeUrl());
     if (stopped) return;
     if (!settings) { noteUi?.prepareSidebar?.(location.href); return; }
-    const restricted = userBlock?.update(settings, location.href);
+    syncedUrl = location.href;
+    const restricted = userBlock?.update(settings, syncedUrl);
     if (restricted) {
-      if (!blockedPage) noteUi?.update({ ...settings, enabled: false }, location.href);
+      if (!blockedPage) noteUi?.update({ ...settings, enabled: false }, syncedUrl);
     } else {
-      noteUi?.update(settings, location.href);
+      noteUi?.update(settings, syncedUrl);
       userBlock?.flush();
     }
     blockedPage = restricted;
   }
   function scheduleSync(records) {
+    if (stopped) return;
     const blockChanged = userBlock?.observe(records ?? []);
-    const own = node => node.nodeType === 1 && (node.hasAttribute?.("data-hikikomori-note-owned") || node.closest?.("[data-hikikomori-note-owned]"));
+    const own = node => {
+      const element = node.nodeType === 1 ? node : node.parentElement;
+      return Boolean(element?.closest?.("[data-hikikomori-note-owned]"));
+    };
     const ownOnly = records?.length && records.every(record => own(record.target) ||
         (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].length &&
           [...record.addedNodes, ...record.removedNodes].every(own)));
     if (ownOnly && !blockChanged) return;
-    if (!ownOnly) noteUi?.invalidatePaidCards?.();
-    if (scheduled || stopped) return;
+    if (!ownOnly) {
+      noteUi?.invalidatePaidCards?.();
+      noteSyncPending = true;
+    }
+    if (scheduled) return;
     scheduled = true;
-    queueMicrotask(() => { scheduled = false; if (!stopped) { syncDashboardLinks(); checkHome(); } });
+    queueMicrotask(() => {
+      scheduled = false;
+      if (stopped) return;
+      const syncNote = noteSyncPending || syncedUrl !== location.href;
+      noteSyncPending = false;
+      if (syncNote) {
+        syncDashboardLinks();
+        checkHome();
+      } else {
+        // 拡張の追加リンクも処理するが、拡張自身のDOM更新で既存UIを再描画しない。
+        userBlock?.flush();
+      }
+    });
   }
   function onBlockAction(event) {
     return !stopped && userBlock?.intercept(event);

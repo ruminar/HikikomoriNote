@@ -2642,7 +2642,7 @@
       for (const block of [dialog, profileBlock]) if (block) {
         for (const button of block.querySelectorAll("button")) button.disabled = busy || (uncertain && !button.hasAttribute("data-author-refresh"));
         const refresh = block.querySelector('button[data-author-refresh]');
-        if (refresh) refresh.hidden = !recoveryNeeded;
+        if (refresh && refresh.hidden === recoveryNeeded) refresh.hidden = !recoveryNeeded;
       }
       if (profileSelect) profileSelect.disabled = busy || uncertain || !settings?.noteUserId || Boolean(settings.authorWarning);
       const saveButton = profileBlock?.querySelector('button[data-author-save]');
