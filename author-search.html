@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>作者の記事を検索</title>
+  <link rel="stylesheet" href="src/home.css">
+  <script defer src="src/common.js"></script>
+  <script defer src="src/platform/browser-api.js"></script>
+  <script defer src="src/author-search.js"></script>
+</head>
+<body>
+  <main>
+    <section aria-labelledby="author-search-heading">
+      <h1 id="author-search-heading">作者の記事を検索</h1>
+      <p id="author-search-notice"></p>
+      <form id="author-search-form" novalidate>
+        <label for="author-search-query">別の作者を検索</label>
+        <div class="settings-actions">
+          <input id="author-search-query" type="search" value="from:@" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <button id="author-search-submit" type="submit" disabled>検索</button>
+        </div>
+      </form>
+      <p id="status" role="status"></p>
+      <div class="settings-actions">
+        <button id="author-search-back" type="button" class="secondary">ブラウザバック</button>
+        <a id="author-search-settings" href="home.html#authors">ユーザ表示設定を変更する</a>
+        <a href="home.html">専用ホーム</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

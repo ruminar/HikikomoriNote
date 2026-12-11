@@ -183,6 +183,10 @@
     path.setAttribute("d", type === "membership" ? core.membershipIconPath : core.bookIconPath); svg.append(path); return svg;
   }
   function create(doc, win, actions = {}) {
+    function authorSearchLinkUrl(userId, settings) {
+      const url = core.authorSearchUrl(userId);
+      return actions.authorSearchDestination?.(url, settings) ?? url;
+    }
     const likeVisibility = createLikeVisibility(doc);
     const discovery = globalThis.HikikomoriNoteTagDiscovery;
     let discoveryUrl;
@@ -912,13 +916,13 @@
     const accountMenuHidden = "data-hikikomori-note-account-menu-hidden", accountMenuTargets = new Set();
     const accountSearchLinks = new Map();
     let accountMenuDirty = true, accountMenuSignature;
-    function syncAccountSearch(row, settingsLink, profile) {
+    function syncAccountSearch(row, settingsLink, profile, settings) {
       const image = profile?.querySelector("img");
       if (!image) return false;
       let id, href;
       try {
         id = core.normalizeUserId(profile.href);
-        href = core.authorSearchUrl(id);
+        href = authorSearchLinkUrl(id, settings);
       } catch { return false; }
       const name = image.getAttribute("alt")?.trim() || id;
       let link = accountSearchLinks.get(row);
@@ -940,7 +944,7 @@
       const paid = settings.enabled && settings.hidePaidArticles === true;
       const recommendations = settings.enabled && settings.hideArticleRecommendations === true;
       const search = settings.enabled && settings.dashboardDisabled === true;
-      const signature = `${Boolean(paid)}:${Boolean(recommendations)}:${Boolean(search)}`;
+      const signature = JSON.stringify([paid, recommendations, search, settings.noteUserId, settings.authorDisplayRevision, settings.authorWarning]);
       if (!accountMenuDirty && signature === accountMenuSignature) return;
       accountMenuDirty = false; accountMenuSignature = signature;
       const targets = new Set();
@@ -961,7 +965,7 @@
           const row = settingsLink.parentElement, section = sectionOf(row);
           if (section && links.some(a => a.parentElement === row && core.isDashboard(a.href))) {
             const profile = [...section.querySelectorAll("a[href]")].find(a => a.querySelector('[data-name="avatar"]'));
-            if (syncAccountSearch(row, settingsLink, profile)) searchRows.add(row);
+            if (syncAccountSearch(row, settingsLink, profile, settings)) searchRows.add(row);
           }
         }
         for (const link of links) {
@@ -1398,7 +1402,8 @@
         if (author) break;
       }
       if (!author) { clearArticleAuthor(); return; }
-      const nextSignature = JSON.stringify([profileUrl, author]);
+      const searchUrl = authorSearchLinkUrl(core.normalizeUserId(profileUrl), currentSettings);
+      const nextSignature = JSON.stringify([profileUrl, author, searchUrl]);
       if (authorSignature === nextSignature && articleAuthor?.isConnected && articleAuthorSearch?.isConnected) return;
       clearArticleAuthor();
       articleAuthor = doc.createElement("a"); articleAuthor.setAttribute(owned, "");
@@ -1415,7 +1420,7 @@
       doc.body.append(articleAuthor); authorSignature = nextSignature;
       articleAuthorSearch = doc.createElement("a"); articleAuthorSearch.setAttribute(owned, "");
       articleAuthorSearch.className = "hikikomori-note-article-author-search";
-      articleAuthorSearch.href = core.authorSearchUrl(core.normalizeUserId(profileUrl));
+      articleAuthorSearch.href = searchUrl;
       articleAuthorSearch.textContent = `＠${author.name}`;
       articleAuthorSearch.setAttribute("title", `${author.name}の新着記事を検索`);
       articleAuthorSearch.setAttribute("aria-label", `${author.name}の新着記事を検索`);
@@ -2311,7 +2316,7 @@
       const activeTag = selectedTag(page, url);
       const registeredAuthor = activeAuthor && group?.tags.some(item => core.favoriteKey(item) === `user:${activeAuthor.toLowerCase()}`);
       const menuFavoriteDropEnabled = common && Boolean(actions.menuFavoriteDrop);
-      const nextSignature = JSON.stringify([page, activeTag, core.addableTag(url), activeAuthor, authorCard, core.modeOf(settings), settings.noteUserId, settings.tagGroups, settings.tagGroupsRevision, settings.selectedTagGroupId, settings.groupSelectionRevision, settings.groupSelectionInvalid, settings.noteLogoBrowserBack, settings.tagWarning, adding, uncertain, actionMessage]);
+      const nextSignature = JSON.stringify([page, activeTag, core.addableTag(url), activeAuthor, authorCard, core.modeOf(settings), settings.noteUserId, settings.tagGroups, settings.tagGroupsRevision, settings.selectedTagGroupId, settings.groupSelectionRevision, settings.groupSelectionInvalid, settings.noteLogoBrowserBack, settings.tagWarning, settings.authorDisplayRevision, settings.authorWarning, adding, uncertain, actionMessage]);
       if (!menu) {
         menu = doc.createElement(page.type === "profile" ? "div" : "nav");
         menu.setAttribute(owned, "");
@@ -2409,7 +2414,7 @@
             for (const tag of group.tags) {
               const item = doc.createElement("li"), link = doc.createElement("a");
               const user = tag?.type === "user";
-              link.textContent = core.favoriteLabel(tag); link.href = user ? core.authorSearchUrl(tag.userId) : core.favoriteUrl(tag);
+              link.textContent = core.favoriteLabel(tag); link.href = user ? authorSearchLinkUrl(tag.userId, settings) : core.favoriteUrl(tag);
               if (["magazine", "membership"].includes(tag?.type)) link.prepend(favoriteIcon(doc, tag.type));
               link.setAttribute("title", typeof tag === "string" || tag.type === "article" ? core.favoriteLabel(tag) : user ? `${core.authorLabel(tag)}（新着記事を検索）` : `${tag.type === "magazine" ? `${core.favoriteLabel(tag)} (${tag.userId}/${tag.magazineId})` : core.authorLabel(tag)}（新しいタブで開く）`);
               if (user) {

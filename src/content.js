@@ -13,6 +13,7 @@
   }
   const noteUi = globalThis.HikikomoriNoteUi?.create(document, window, {
     settingsUrl: () => homeDestination(),
+    authorSearchDestination,
     loadArticleAdjacent: (url, signal) => globalThis.HikikomoriNoteArticles.adjacent(url, fetch,
       signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)),
     copyArticle: (article, publishedAt) => navigator.clipboard.writeText(globalThis.HikikomoriNoteArticles.copyText(article, publishedAt)),
@@ -90,6 +91,7 @@
   let scheduled = false;
   let noteSyncPending = false;
   let syncedUrl;
+  let leavingAuthorSearch;
   let blockedPage = false;
   let logoBackPending = false;
   async function logoBack() {
@@ -152,8 +154,26 @@
     const tags = core.usesTags(settings) && (core.isArticle(location.href) || ["following", "tag", "search", "topic", "help", "magazine"].includes(page?.type));
     return platform.homeUrl() + (page?.type === "profile" ? "#authors" : tags ? "#tags" : core.modeOf(settings) === "social" ? "#settings" : "");
   }
+  function authorSearchDestination(url, value = settings) {
+    const author = core.hiddenAuthorSearch(url, value);
+    if (!author) return null;
+    const notice = new URL("author-search.html", platform.homeUrl());
+    notice.hash = author.userId;
+    return notice.href;
+  }
   function checkHome() {
-    if (enabled() && core.shouldRedirect(location.href, settings)) location.replace(platform.homeUrl());
+    if (enabled()) {
+      const destination = authorSearchDestination(location.href);
+      if (destination) {
+        if (leavingAuthorSearch !== location.href) {
+          leavingAuthorSearch = location.href;
+          location.replace(destination);
+        }
+        return;
+      }
+      if (core.shouldRedirect(location.href, settings)) location.replace(platform.homeUrl());
+    }
+    leavingAuthorSearch = undefined;
     if (stopped) return;
     if (!settings) { noteUi?.prepareSidebar?.(location.href); return; }
     syncedUrl = location.href;
@@ -214,8 +234,9 @@
     // クリック時の委譲処理なので、SPAで後から追加された公式タブにも対応する。
     const articleTabUrl = core.usesFollowing(settings) && anchor.getAttribute?.("data-id") === "NavigationItem" &&
       anchor.textContent?.trim() === "記事" ? core.articleSearchTabUrl(location.href, anchor.href) : null;
-    if (articleTabUrl) {
-      event.preventDefault(); event.stopImmediatePropagation(); location.assign(articleTabUrl); return;
+    const searchDestination = authorSearchDestination(articleTabUrl || anchor.href) || articleTabUrl;
+    if (searchDestination) {
+      event.preventDefault(); event.stopImmediatePropagation(); location.assign(searchDestination); return;
     }
     if (!core.shouldRedirect(anchor.href, settings)) return;
     event.preventDefault();
@@ -223,9 +244,11 @@
     location.assign(homeDestination());
   }
   function onNavigate(event) {
-    if (!enabled() || !event.cancelable || !core.shouldRedirect(event.destination.url, settings)) return;
+    if (!enabled() || !event.cancelable) return;
+    const destination = authorSearchDestination(event.destination.url);
+    if (!destination && !core.shouldRedirect(event.destination.url, settings)) return;
     event.preventDefault();
-    location.assign(homeDestination());
+    location.assign(destination || homeDestination());
   }
   async function start() {
     try {

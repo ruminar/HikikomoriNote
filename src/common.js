@@ -178,6 +178,21 @@
     for (const [key, value] of [["q", `from:@${authorId(userId)} `], ["context", "note"], ["mode", "search"], ["sort", "new"]]) url.searchParams.set(key, value);
     return url.href;
   }
+  function hiddenAuthorSearch(url, settings) {
+    if (!settings?.enabled || !settings.noteUserId || settings.authorWarning) return null;
+    try {
+      const address = new URL(url);
+      if (address.origin !== "https://note.com" || address.username || address.password ||
+          !/^\/search\/?$/.test(address.pathname)) return null;
+      const queries = address.searchParams.getAll("q");
+      const contexts = address.searchParams.getAll("context");
+      if (queries.length !== 1 || contexts.length > 1 || (contexts.length && contexts[0] !== "note")) return null;
+      const match = /^from:@([a-zA-Z0-9_]+)$/.exec(queries[0].trim());
+      if (!match || isSelf(settings, match[1])) return null;
+      const author = authorRule(settings, match[1]);
+      return author?.action === "hide" ? author : null;
+    } catch { return null; }
+  }
   function searchedAuthor(url) {
     try {
       const page = new URL(url), params = page.searchParams;
@@ -618,7 +633,7 @@
   globalThis.HikikomoriNote = Object.freeze({ settingsKey, isHome, isDashboard, shouldRedirect, normalizeUserId, readSettings, profileUrl,
     modeOf, operationModes, availableGroups, selectedGroupId, groupSymbols, themeOf, usesTags, usesFollowing, usesLogoBack, favoriteTouchHandle,
     exportSettings, parseSettingsExport, inspectSettingsImport, settingsToken, authorId, authorName, isSelf, authorRule, authorLabel, sortAuthors,
-    excludedHiddenAuthor, normalizeHiddenAuthors, strictUserBlockActive,
+    excludedHiddenAuthor, normalizeHiddenAuthors, strictUserBlockActive, hiddenAuthorSearch,
     favorite, favoriteKey, favoriteLabel, favoriteUrl, favoriteClickPosition, authorSearchUrl, searchedAuthor, favoriteUser, favoriteMagazine, favoriteMembership, favoriteArticle, articleAddress, favoriteSchema, bookIconPath, membershipIconPath, membershipPage, questionPage,
     normalizeTag, normalizeTagCandidates, bulkFavorite, bulkFavoriteCandidates, addableTag, inspectTags, tagUrl, articleSearchTabUrl, pageKind, hasFavoriteMenu, isArticle, isPreviewArticle, groupIds, groupName, normalizeGroupName, selectedGroup, defaultSettings });
 })();

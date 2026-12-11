@@ -196,6 +196,26 @@ function contentFixture(stored, options = {}) {
     addAnchor, mutate: () => { if (!disconnected) mutation?.(); },
     tick: () => tick?.(), changed: value => subscriber?.(value) };
 }
+test("非表示作者の指名記事検索は結果一覧の処理前に専用画面へ置き換える", async () => {
+  const stored = { enabled: true, noteUserId: "myself", authorDisplayRevision: 1, authorDisplayRules: [{ userId: "hidden_id", displayName: "作者", action: "hide" }] };
+  const url = "https://note.com/search?q=from%3A%40hidden_id+&context=note&mode=search&sort=new";
+  for (const strictUserBlockEnabled of [false, true]) {
+    const updates = [];
+    const f = contentFixture({ ...stored, strictUserBlockEnabled },
+      { url, ui: { create: () => ({ update: (...args) => updates.push(args) }) } });
+    await flush();
+    f.tick();
+    assert.deepEqual(f.moves, [["replace", "chrome-extension://test/author-search.html#hidden_id"]]);
+    assert.deepEqual(updates, []);
+  }
+  const fromProfile = contentFixture(stored);
+  await flush();
+  assert.equal(fromProfile.click(url).stopped, true);
+  let canceled = false;
+  fromProfile.navigationEvents.get("navigate")({ cancelable: true, destination: { url }, preventDefault() { canceled = true; } });
+  assert.equal(canceled, true);
+  assert.deepEqual(fromProfile.moves, Array(2).fill(["assign", "chrome-extension://test/author-search.html#hidden_id"]));
+});
 test("設定読込待ちでも親の先行準備とDOM監視を開始し、設定確認後の更新へ引き継ぐ",async()=>{
  let resolve;const calls=[];const f=contentFixture({}, {url:'https://note.com/following',loadGate:new Promise(done=>{resolve=done;}),ui:{create:()=>({prepareSidebar:url=>calls.push(['prepare',url]),update:()=>calls.push(['update'])})}});
  assert.deepEqual(calls,[['prepare','https://note.com/following']]);f.mutate();await flush();assert.equal(calls.filter(call=>call[0]==='prepare').length,2);
@@ -435,11 +455,11 @@ test("Manifest・専用HTMLの参照、権限と公開範囲が一致し、ホ�
   assert.equal(m.manifest_version, 3); assert.equal(m.version, "0.4.0");
   assert.deepEqual(m.permissions, ["storage", "declarativeNetRequestWithHostAccess"]);
   assert.deepEqual(m.host_permissions, ["https://note.com/*"]);
-  assert.deepEqual(m.web_accessible_resources, [{ resources: ["home.html"], matches: ["https://note.com/*"] }]);
+  assert.deepEqual(m.web_accessible_resources, [{ resources: ["home.html", "author-search.html"], matches: ["https://note.com/*"] }]);
   assert.equal(m.content_scripts[0].run_at, "document_start");
   assert.deepEqual(m.content_scripts[0].css, ["src/content.css", "src/tag-discovery.css"]);
   assert.equal(source("src/content.css").includes("> body"), false);
-  for (const file of [m.background.service_worker, ...m.content_scripts[0].js, ...m.content_scripts[0].css, ...Object.values(m.icons), "home.html"]) assert.ok(fs.existsSync(path.join(root, file)));
+  for (const file of [m.background.service_worker, ...m.content_scripts[0].js, ...m.content_scripts[0].css, ...Object.values(m.icons), "home.html", "author-search.html", "src/author-search.js"]) assert.ok(fs.existsSync(path.join(root, file)));
   for (const match of source("home.html").matchAll(/(?:src|href)="([^"]+)"/g)) {
     if (match[1].startsWith("#")) assert.ok(source("home.html").includes(`id="${match[1].slice(1)}"`));
     else if (!match[1].startsWith("https://")) assert.ok(fs.existsSync(path.join(root, match[1])));
