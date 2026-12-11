@@ -48,7 +48,7 @@
 
   function create(doc, win, platform) {
     const links = new Map(), hiddenElements = new Set(), pending = new Set();
-    let settings, url, active = false, fullScan = false, pageBlocked = false, screen, focusBeforeBlock;
+    let settings, url, active = false, fullScan = false, blockedOwner, screen, screenAuthor, focusBeforeBlock;
     const elements = (root, selector) => [...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)];
     function blocked(id) {
       return Boolean(active && id && core.authorRule(settings, id)?.action === "hide");
@@ -194,7 +194,7 @@
       return pending.size > 0;
     }
     function flush() {
-      if (!active || pageBlocked || (!fullScan && !pending.size)) return;
+      if (!active || blockedOwner || (!fullScan && !pending.size)) return;
       for (const element of hiddenElements) if (!element.isConnected) removeHidden(element);
       for (const [link, state] of links) if (!link.isConnected) restoreLink(link, state);
       if (fullScan) scan(doc);
@@ -225,18 +225,25 @@
       }
       return null;
     }
-    function showScreen() {
+    function showScreen(author) {
       const root = doc.documentElement;
       if (!root) return;
       if (!root.hasAttribute(blockedPage)) root.setAttribute(blockedPage, "");
-      if (!doc.body || screen?.isConnected) return;
-      focusBeforeBlock = doc.activeElement;
+      if (!doc.body) return;
+      if (screen?.isConnected && screenAuthor?.userId === author.userId && screenAuthor.displayName === author.displayName) return;
+      if (!screen?.isConnected) focusBeforeBlock = doc.activeElement;
+      screen?.remove();
       screen = doc.createElement("main");
+      screenAuthor = author;
       screen.setAttribute(owned, "");
       screen.setAttribute(screenMarker, "");
       const title = doc.createElement("h1");
       title.textContent = "ブロックユーザにアクセスしました";
       title.setAttribute("tabindex", "-1");
+      const identity = doc.createElement("p");
+      identity.setAttribute("data-hikikomori-note-user-block-author", "");
+      const id = `@${author.userId}`;
+      identity.textContent = author.displayName ? `${author.displayName}（${id}）` : id;
       const message = doc.createElement("p");
       message.textContent = "このユーザは完全ブロックの対象になっています。";
       const back = doc.createElement("button");
@@ -247,13 +254,13 @@
       };
       const controls = doc.createElement("div");
       const settingsLink = doc.createElement("a");
-      settingsLink.href = platform.homeUrl() + "#authors";
+      settingsLink.href = platform.homeUrl() + "#authors/" + encodeURIComponent(author.userId);
       settingsLink.textContent = "ユーザ表示設定を変更する";
       const homeLink = doc.createElement("a");
       homeLink.href = platform.homeUrl();
       homeLink.textContent = "専用ホーム";
       controls.append(back, settingsLink, homeLink);
-      screen.append(title, message, controls);
+      screen.append(title, identity, message, controls);
       doc.body.append(screen);
       title.focus();
     }
@@ -261,7 +268,7 @@
       doc.documentElement?.removeAttribute(blockedPage);
       if (!screen) return;
       const restoreFocus = screen.contains(doc.activeElement);
-      screen.remove(); screen = undefined;
+      screen.remove(); screen = undefined; screenAuthor = undefined;
       if (restoreFocus && focusBeforeBlock?.isConnected) focusBeforeBlock.focus({ preventScroll: true });
       focusBeforeBlock = undefined;
     }
@@ -269,7 +276,7 @@
       clearScreen();
       for (const [link, state] of links) restoreLink(link, state);
       for (const element of hiddenElements) removeHidden(element);
-      pending.clear(); fullScan = false; pageBlocked = false;
+      pending.clear(); fullScan = false; blockedOwner = undefined;
     }
     function update(value, pageUrl) {
       if (settings !== value || url !== pageUrl) {
@@ -280,14 +287,14 @@
         fullScan = next;
       }
       if (!active) return false;
-      if (fullScan || pending.size) pageBlocked = Boolean(pageOwner());
-      if (pageBlocked) {
-        showScreen();
+      if (fullScan || pending.size) blockedOwner = pageOwner();
+      if (blockedOwner) {
+        showScreen(core.authorRule(settings, blockedOwner));
         pending.clear(); fullScan = false;
       } else if (screen || doc.documentElement?.hasAttribute(blockedPage)) {
         clearScreen(); fullScan = true;
       }
-      return pageBlocked;
+      return Boolean(blockedOwner);
     }
     function intercept(event) {
       if (!active || (event.type === "keydown" && !["Enter", " "].includes(event.key))) return false;

@@ -70,7 +70,9 @@
       dialog.showModal(); byId("confirm-cancel").focus();
     });
   }
-  let state, selected = location.hash === "#authors" ? "authors" : location.hash === "#tags" ? "tags" : "settings", busy = false, uncertain = false, pendingState = false, dragTag = null, revision = 0;
+  const authorsLocation = /^#authors(?:\/([a-zA-Z0-9_]+))?$/.exec(location.hash);
+  const targetAuthorId = authorsLocation?.[1]?.toLowerCase();
+  let state, selected = authorsLocation ? "authors" : location.hash === "#tags" ? "tags" : "settings", busy = false, uncertain = false, pendingState = false, dragTag = null, revision = 0;
   function clearFavoriteDrag() {
     dragTag = null;
     for (const button of byId("edit-groups").querySelectorAll("button")) {
@@ -271,6 +273,7 @@
       expectedRevision: state.authorDisplayRevision, expectedSelf: state.noteUserId };
   }
   function renderAuthors() {
+    let targetRow;
     byId("authors-state").textContent = state.authorWarning || (!state.noteUserId
       ? "自分を対象外にするため、設定で自分のnoteユーザー名を登録してください。登録の解除は可能です。"
       : "");
@@ -281,6 +284,11 @@
       byId(`${id}-heading`).textContent = `${action === "hide" ? "非表示" : "表示を許可"}（${rules.length}件）`;
       for (const rule of rules) {
         const row = document.createElement("li"); row.className = "author-row";
+        if (targetAuthorId === rule.userId.toLowerCase()) {
+          row.setAttribute("data-author-target", "");
+          row.setAttribute("tabindex", "-1");
+          targetRow = row;
+        }
         const link = document.createElement("a"); link.href = core.profileUrl(rule.userId); link.textContent = core.authorLabel(rule); row.append(link);
         const self = core.isSelf(state, rule.userId);
         if (self) { const note = document.createElement("span"); note.textContent = "自分のため対象外"; row.append(note); }
@@ -295,6 +303,7 @@
       }
       if (!rules.length) { const empty = document.createElement("li"); empty.textContent = "登録はありません。"; list.append(empty); }
     }
+    return targetRow;
   }
   function show(value) {
     const firstLoad = !state;
@@ -316,7 +325,7 @@
         byId("panel-discovery").contains(active) || active === byId("nav-discovery"))) ||
       (!core.usesFollowing(state) && active === byId("following")) ||
       (core.modeOf(state) !== "social" && active === byId("official-home"));
-    if (!core.usesTags(state) && firstLoad && !["#settings", "#authors"].includes(location.hash)) selected = core.modeOf(state) === "severe" ? "intro" : "settings";
+    if (!core.usesTags(state) && firstLoad && !authorsLocation && location.hash !== "#settings") selected = core.modeOf(state) === "severe" ? "intro" : "settings";
     if (core.modeOf(state) === "social" && selected === "intro") selected = "settings";
     if (core.usesTags(state) && selected === "intro") selected = "tags";
     for (const [field, id] of Object.entries(fields)) {
@@ -341,7 +350,13 @@
     const warning = state.tagWarning || (state.groupSelectionInvalid ? "保存済みの選択に異常があります。グループを選び直してください。" : "");
     byId("tag-warning").hidden = !warning; byId("tag-warning").textContent = warning;
     selectView(selected, hiddenFocus);
-    renderTags(); renderAuthors(); controls();
+    renderTags();
+    const authorRow = renderAuthors();
+    controls();
+    if (firstLoad && selected === "authors" && authorRow) {
+      authorRow.scrollIntoView?.({ block: "center" });
+      authorRow.focus({ preventScroll: true });
+    }
   }
   async function refresh() {
     if (busy) return;

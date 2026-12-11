@@ -124,7 +124,7 @@ test("専用画面は対象の記事・プロフィール・所有者付きル�
     assert.equal(f.control.update(settings, "https://note.com" + pathname), true, pathname);
     assert.ok(f.doc.documentElement.hasAttribute(page));
     const panel = f.doc.querySelector(`[${screen}]`);
-    assert.equal(panel.querySelector("a").href, "moz-extension://extension/home.html#authors");
+    assert.equal(panel.querySelector("a").href, "moz-extension://extension/home.html#authors/blocked");
     panel.querySelector("button").onclick();
     assert.equal(f.moves.at(-1), "back");
     f.win.history.length = 1;
@@ -136,6 +136,45 @@ test("専用画面は対象の記事・プロフィール・所有者付きル�
   assert.equal(f.doc.documentElement.hasAttribute(page), false);
   assert.equal(f.doc.querySelector(`[${screen}]`), null);
   assert.equal(f.doc.querySelector("main").isConnected, true);
+});
+
+test("ブロック画面は保存済みの表示名とIDを表示し、対象や表示名の変更に追従する", () => {
+  const f = fixture("", { authorDisplayRules: [{ ...hide("Blocked"), displayName: "作者名 <表示>" }, hide("another")] });
+  const settings = f.core.readSettings(f.raw);
+  const url = "https://note.com/blocked/n/n123";
+  const identity = () => f.doc.querySelector("[data-hikikomori-note-user-block-author]");
+  const settingsLink = () => f.doc.querySelector(`[${screen}]`).querySelector("a");
+  assert.equal(f.control.update(settings, url), true);
+  assert.equal(identity().textContent, "作者名 <表示>（@Blocked）");
+  assert.equal(identity().children.length, 0, "表示名はテキストのみ");
+  assert.equal(settingsLink().href, "moz-extension://extension/home.html#authors/Blocked");
+  const updated = { ...settings, authorDisplayRules: [{ ...hide("Blocked"), displayName: "新しい表示名" }, hide("another")] };
+  f.control.update(updated, url);
+  assert.equal(identity().textContent, "新しい表示名（@Blocked）");
+  f.control.update(updated, "https://note.com/another");
+  assert.equal(identity().textContent, "@another");
+  assert.equal(settingsLink().href, "moz-extension://extension/home.html#authors/another");
+  assert.equal(f.doc.querySelectorAll(`[${screen}]`).length, 1);
+});
+
+test("非表示ユーザへの管理リンクは重度モードでも対象行を強調してフォーカスする", async () => {
+  const state = { mode: "severe", authorDisplayRevision: 0,
+    authorDisplayRules: [hide("target2"), { ...hide("target"), displayName: "対象の作者" }] };
+  const f = homeFixture({ hash: "#authors/TARGET", state });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.nodes.get("panel-authors").hidden, false);
+  const list = f.nodes.get("authors-hidden");
+  const targets = list.querySelectorAll("[data-author-target]");
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0].querySelector("a").href, "https://note.com/target");
+  assert.equal(f.document.activeElement, targets[0]);
+  f.changed({ authorDisplayRevision: 1, authorDisplayRules: [hide("target2")] });
+  assert.equal(list.querySelector("[data-author-target]"), null);
+
+  const missing = homeFixture({ hash: "#authors/missing", state });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(missing.nodes.get("panel-authors").hidden, false);
+  assert.equal(missing.nodes.get("authors-hidden").querySelector("[data-author-target]"), null);
 });
 
 test("投稿企画と判定不能な下位URLはブロック画面に置き換えない", () => {

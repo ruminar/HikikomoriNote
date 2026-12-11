@@ -363,6 +363,12 @@ html[data-hikikomori-note-user-block-page] body > :not([data-hikikomori-note-use
   font-size: 1.5rem;
 }
 
+[data-hikikomori-note-user-block-author] {
+  margin: 0 0 0.5rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 [data-hikikomori-note-user-block-screen] div {
   display: flex;
   flex-wrap: wrap;
