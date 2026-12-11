@@ -31,7 +31,7 @@
       return result;
     }
     function failure(message, code) { return Object.assign(new Error(message), { code }); }
-    function storedValue(raw, settings) {
+    function storedValue(raw, settings, previousSelf = settings.noteUserId) {
       const { tagWarning, groupSelectionInvalid, authorWarning, ...clean } = settings;
       // 元データの保護を維持し、検証済みの8グループ移行と選択補正だけを許可する。
       for (const key of ["tagSchemaVersion", "tagGroups", "selectedTagGroupId", "groupSelectionRevision", "tagGroupsRevision", "authorDisplayRules", "authorDisplayRevision"]) delete clean[key];
@@ -44,6 +44,13 @@
       if (!settings.tagWarning && !settings.groupSelectionInvalid && selection !== result.selectedTagGroupId) {
         result.selectedTagGroupId = selection;
         result.groupSelectionRevision = increment(settings.groupSelectionRevision);
+      }
+      if (!settings.authorWarning) {
+        const authors = core.normalizeHiddenAuthors(core.normalizeHiddenAuthors(result.authorDisplayRules, previousSelf), settings.noteUserId);
+        if (authors !== result.authorDisplayRules) {
+          result.authorDisplayRules = authors;
+          result.authorDisplayRevision = increment(settings.authorDisplayRevision);
+        }
       }
       delete result.legacyMode;
       return result;
@@ -60,7 +67,7 @@
       }),
       save: patch => run(async () => {
         if (!patch || typeof patch !== "object" || Array.isArray(patch) ||
-            Object.keys(patch).some(key => !["enabled", "theme", "noteUserId", "dashboardDisabled", "mode", "hideArticleRecommendations", "hidePaidArticles", "hideLikeCounts", "noteLogoBrowserBack", "keepNoteHeaderVisible"].includes(key))) {
+            Object.keys(patch).some(key => !["enabled", "theme", "noteUserId", "dashboardDisabled", "mode", "hideArticleRecommendations", "hidePaidArticles", "hideLikeCounts", "noteLogoBrowserBack", "keepNoteHeaderVisible", "strictUserBlockEnabled"].includes(key))) {
           throw new Error("設定の形式が正しくありません。");
         }
         if (Object.hasOwn(patch, "enabled") && typeof patch.enabled !== "boolean") {
@@ -74,6 +81,7 @@
         if (Object.hasOwn(patch, "mode") && !core.operationModes.includes(patch.mode)) throw new Error("モード設定の値が正しくありません。");
         if (Object.hasOwn(patch, "hidePaidArticles") && typeof patch.hidePaidArticles !== "boolean") throw new Error("有料記事表示設定の値が正しくありません。");
         if (Object.hasOwn(patch, "hideLikeCounts") && typeof patch.hideLikeCounts !== "boolean") throw new Error("スキ数表示設定の値が正しくありません。");
+        if (Object.hasOwn(patch, "strictUserBlockEnabled") && typeof patch.strictUserBlockEnabled !== "boolean") throw new Error("完全ブロック設定の値が正しくありません。");
         if (Object.hasOwn(patch, "hideArticleRecommendations") && typeof patch.hideArticleRecommendations !== "boolean") throw new Error("おすすめ表示設定の値が正しくありません。");
         if (Object.hasOwn(patch, "noteLogoBrowserBack") && typeof patch.noteLogoBrowserBack !== "boolean") throw new Error("ロゴのブラウザバック設定の値が正しくありません。");
         if (Object.hasOwn(patch, "keepNoteHeaderVisible") && typeof patch.keepNoteHeaderVisible !== "boolean") throw new Error("ヘッダ表示設定の値が正しくありません。");
@@ -84,14 +92,15 @@
           next.tagGroups = core.groupIds.map(id => next.tagGroups.find(group => group.id === id) || { id, name: "", tags: [] });
         }
         next.noteUserId = core.normalizeUserId(next.noteUserId);
+        const stored = storedValue(raw, next, previous.noteUserId);
         await port.setRules(rules(next.enabled, next.dashboardDisabled, core.modeOf(next)));
-        try { await port.store(storedValue(raw, next)); }
+        try { await port.store(stored); }
         catch (error) {
           try { await port.setRules(rules(previous.enabled, previous.dashboardDisabled, core.modeOf(previous))); }
           catch { throw new Error("保存と転送設定の復旧に失敗しました。拡張を無効化して再読み込みしてください。"); }
           throw error;
         }
-        return core.readSettings(storedValue(raw, next));
+        return core.readSettings(stored);
       }),
       importSettings: patch => run(async () => {
         if (!patch || Object.keys(patch).length !== 2 || typeof patch.expectedToken !== "string" || !Object.hasOwn(patch, "json")) throw new Error("読み込み要求が正しくありません。");
@@ -121,6 +130,7 @@
         if (operation.expectedRevision !== settings.authorDisplayRevision || operation.expectedSelf !== settings.noteUserId ||
             operation.expectedAction !== (core.authorRule(settings, userId)?.action ?? null)) throw failure("別の画面で作者の表示設定が変更されました。状態を再確認してください。", "CONFLICT");
         if (operation.action !== null && (!settings.noteUserId || core.isSelf(settings, userId))) throw new Error("自分のnoteユーザー名を確認してください。自分は登録できません。");
+        if (operation.action === "hide" && core.excludedHiddenAuthor(userId, settings.noteUserId)) throw new Error("noteのシステム用IDは非表示に登録できません。");
         if (options.fromArticle && (!settings.enabled || !settings.hidePaidArticles || core.isSelf(settings, userId) || core.authorRule(settings, userId))) throw failure("有料記事の確認条件が変わりました。状態を再確認してください。", "CONFLICT");
         const previous = core.authorRule(settings, userId);
         if (options.requireExisting && !previous) throw failure("新規登録は作者のページで行ってください。", "CONFLICT");

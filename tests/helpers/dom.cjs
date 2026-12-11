@@ -18,7 +18,18 @@ class Element {
   after(child){if(!this.parentElement)return;const parent=this.parentElement;child.remove();child.parentElement=parent;parent.children.splice(parent.children.indexOf(this)+1,0,child);}
   replaceChildren(...children){for(const child of this.children)child.parentElement=null;this.children=[];this._text="";this.append(...children);}
   contains(child){return child===this||this.children.some(node=>node.contains(child));}
-  matches(selector){const match=/^([\w-]+)?(?:\[([\w-]+)(?:(~?=)"([^"]*)")?\])?$/.exec(selector);return !!match&&(!match[1]||this.tagName===match[1].toUpperCase())&&(!match[2]||(this.hasAttribute(match[2])&&(match[4]===undefined||(match[3]==='~='?this.getAttribute(match[2]).split(/\s+/).includes(match[4]):this.getAttribute(match[2])===match[4]))));}
+  matches(selector) {
+    if (selector.includes(",")) return selector.split(",").some(part => this.matches(part.trim()));
+    const match = /^([\w-]+)?(?:\[([\w-]+)(?:([~^]?=)"([^"]*)")?\])?$/.exec(selector);
+    if (!match || (match[1] && this.tagName !== match[1].toUpperCase())) return false;
+    const [, , attribute, operator, value] = match;
+    if (!attribute) return true;
+    const actual = this.getAttribute(attribute);
+    if (actual === null) return false;
+    if (operator === "~=") return actual.split(/\s+/).includes(value);
+    if (operator === "^=") return actual.startsWith(value);
+    return value === undefined || actual === value;
+  }
   querySelectorAll(selector){const list=[];for(const child of this.children){if(selector.split(",").some(s=>child.matches(s.trim())))list.push(child);list.push(...child.querySelectorAll(selector));}return list;}
   querySelector(selector){return this.querySelectorAll(selector)[0]??null;}
   closest(selector){return this.matches(selector)?this:this.parentElement?.closest(selector)??null;}

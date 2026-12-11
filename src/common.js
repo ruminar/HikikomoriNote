@@ -5,12 +5,14 @@
   const groupIds = Object.freeze(Array.from({ length: 8 }, (_, i) => `group${i + 1}`));
   const groupSymbols = Object.freeze(["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧"]);
   const operationModes = Object.freeze(["normal", "normal-double", "severe", "social"]);
+  const profileReservedIds = new Set(["dashboard", "settings", "login", "signup", "api", "notes", "following", "tag", "hashtag", "search", "trend", "contests", "topic", "help", "terms", "notifications", "messages", "new"]);
+  const hiddenAuthorReservedIds = new Set([...profileReservedIds, "preview", "user_verification", "embed", "logout", "magazines", "membership", "qa"]);
   function expandGroups(groups) { return groupIds.map(id => groups.find(g => g.id === id) || { id, name: "", tags: [] }); }
   function availableGroups(settings) { return usesTags(settings) ? settings.tagGroups.slice(0, modeOf(settings) === "normal-double" ? 8 : 4) : []; }
   function selectedGroupId(settings) { return modeOf(settings) === "normal" && groupIds.indexOf(settings.selectedTagGroupId) >= 4 ? "group1" : settings.selectedTagGroupId; }
   function defaultSettings() {
     return { enabled: true, theme: "system", noteUserId: "", dashboardDisabled: false, mode: "normal",
-      hideArticleRecommendations: false, hidePaidArticles: false, hideLikeCounts: false, noteLogoBrowserBack: false, keepNoteHeaderVisible: false, tagSchemaVersion: 2,
+      hideArticleRecommendations: false, hidePaidArticles: false, hideLikeCounts: false, noteLogoBrowserBack: false, keepNoteHeaderVisible: false, strictUserBlockEnabled: false, tagSchemaVersion: 2,
       tagGroups: groupIds.slice(0, 4).map(id => ({ id, name: "", tags: [] })), selectedTagGroupId: "group1",
       groupSelectionRevision: 0, tagGroupsRevision: 0, authorDisplayRules: [], authorDisplayRevision: 0 };
   }
@@ -95,7 +97,8 @@
     const groups = inspectGroups(value);
     return { enabled: value?.enabled !== false, theme: themeOf(value), noteUserId, dashboardDisabled: value?.dashboardDisabled === true,
       mode: modeOf(value), hideArticleRecommendations: value?.hideArticleRecommendations === true, hidePaidArticles: value?.hidePaidArticles === true, hideLikeCounts: value?.hideLikeCounts === true,
-      noteLogoBrowserBack: value?.noteLogoBrowserBack === true, keepNoteHeaderVisible: value?.keepNoteHeaderVisible === true, ...groups, ...inspectAuthors(value) };
+      noteLogoBrowserBack: value?.noteLogoBrowserBack === true, keepNoteHeaderVisible: value?.keepNoteHeaderVisible === true,
+      strictUserBlockEnabled: value?.strictUserBlockEnabled === true, ...groups, ...inspectAuthors(value, noteUserId) };
   }
   function normalizeTag(value) {
     if (typeof value !== "string") throw new Error("タグ名は文字列で入力してください。");
@@ -241,8 +244,7 @@
       const magazine = /^\/([a-zA-Z0-9_]+)\/m\/(m[a-zA-Z0-9]+)(?:\/(?:archive|hashtag))?\/?$/.exec(parsed.pathname);
       if (magazine && pageKind(`https://note.com/${magazine[1]}`)?.type === "profile") return { type: "magazine", user: magazine[1], magazineId: magazine[2] };
       const profile = /^\/([a-zA-Z0-9_]+)(?:\/(?:all|magazines|membership|likes|archives|followings|followers)(?:\/[^/]+)*)?\/?$/.exec(parsed.pathname) ?? /^\/([a-zA-Z0-9_]+)\/store\/?$/.exec(parsed.pathname);
-      const reserved = new Set(["dashboard", "settings", "login", "signup", "api", "notes", "following", "tag", "hashtag", "search", "trend", "contests", "topic", "help", "terms", "notifications", "messages", "new"]);
-      if (profile && !reserved.has(profile[1])) return { type: "profile", user: profile[1] };
+      if (profile && !profileReservedIds.has(profile[1])) return { type: "profile", user: profile[1] };
     } catch { /* 壊れたURLは対象外 */ }
     return null;
   }
@@ -287,6 +289,19 @@
     return value.trim();
   }
   function isSelf(settings, id) { return Boolean(settings.noteUserId && settings.noteUserId.toLowerCase() === id.toLowerCase()); }
+  function excludedHiddenAuthor(userId, selfId) {
+    const id = typeof userId === "string" ? userId.toLowerCase() : "";
+    return Boolean(id && (hiddenAuthorReservedIds.has(id) || id === selfId?.toLowerCase()));
+  }
+  function normalizeHiddenAuthors(rules, selfId) {
+    if (!Array.isArray(rules)) return rules;
+    const valid = rules.filter(rule => rule?.action !== "hide" || !excludedHiddenAuthor(rule.userId, selfId));
+    return valid.length === rules.length ? rules : valid;
+  }
+  function strictUserBlockActive(settings) {
+    return settings?.enabled === true && settings.strictUserBlockEnabled === true && Boolean(settings.noteUserId) &&
+      !settings.authorWarning && settings.authorDisplayRules.some(rule => rule.action === "hide");
+  }
   // 保存用配列には触れず、配列の寿命に合わせた検索索引だけを保持する。
   // ルール更新時は配列を差し替える。同じ配列内でIDの変更・追加・削除は行わない。
   const authorIndexes = new WeakMap();
@@ -317,11 +332,11 @@
       return { userId: rule.userId, displayName: rule.displayName, action: rule.action };
     });
   }
-  function inspectAuthors(value) {
+  function inspectAuthors(value, selfId) {
     if (value?.authorDisplayRules === undefined && value?.authorDisplayRevision === undefined) return { authorDisplayRules: [], authorDisplayRevision: 0 };
     try {
       if (!Number.isSafeInteger(value?.authorDisplayRevision) || value.authorDisplayRevision < 0) throw new Error();
-      return { authorDisplayRules: validateAuthors(value.authorDisplayRules), authorDisplayRevision: value.authorDisplayRevision };
+      return { authorDisplayRules: validateAuthors(normalizeHiddenAuthors(value.authorDisplayRules, selfId)), authorDisplayRevision: value.authorDisplayRevision };
     } catch { return { authorDisplayRules: [], authorDisplayRevision: 0, authorWarning: "作者の保存データに異常があります。作者の表示制御を停止しました。元データを保持して修復してください。" }; }
   }
   const transferFlags = ["enabled", "dashboardDisabled", "legacyMode", "hideArticleRecommendations", "hidePaidArticles", "noteLogoBrowserBack"];
@@ -330,7 +345,7 @@
       Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
   }
   function validateTransferSettings(value, version = 2) {
-    const flags = version >= 3 ? [...transferFlags.filter(key => key !== "legacyMode"), ...(version >= 4 ? ["keepNoteHeaderVisible"] : []), ...(version >= 7 ? ["hideLikeCounts"] : [])] : transferFlags;
+    const flags = version >= 3 ? [...transferFlags.filter(key => key !== "legacyMode"), ...(version >= 4 ? ["keepNoteHeaderVisible"] : []), ...(version >= 7 ? ["hideLikeCounts", "strictUserBlockEnabled"] : [])] : transferFlags;
     if (!exactKeys(value, [...flags, "noteUserId", "tagGroups", "selectedTagGroupId", ...(version >= 2 ? ["authorDisplayRules"] : []), ...(version >= 3 ? ["mode"] : [])])) throw new Error("設定の項目に不足または未対応の項目があります。");
     for (const key of flags) if (typeof value[key] !== "boolean") throw new Error(`${key}はtrueまたはfalseを指定してください。`);
     let mode = value.legacyMode === true ? "severe" : "normal";
@@ -360,12 +375,14 @@
       }
       return { id: group.id, name: group.name, tags: [...tags] };
     });
-    return { ...Object.fromEntries(transferFlags.filter(key => key !== "legacyMode").map(key => [key, value[key]])), keepNoteHeaderVisible: version >= 4 ? value.keepNoteHeaderVisible : false, hideLikeCounts: version >= 7 ? value.hideLikeCounts : false, mode, noteUserId: value.noteUserId,
+    return { ...Object.fromEntries(transferFlags.filter(key => key !== "legacyMode").map(key => [key, value[key]])), keepNoteHeaderVisible: version >= 4 ? value.keepNoteHeaderVisible : false, hideLikeCounts: version >= 7 ? value.hideLikeCounts : false,
+      strictUserBlockEnabled: version >= 7 && value.strictUserBlockEnabled, mode, noteUserId: value.noteUserId,
       tagGroups: groups, selectedTagGroupId: value.selectedTagGroupId, authorDisplayRules: version >= 2 ? validateAuthors(value.authorDisplayRules) : [] };
   }
   function transferSettings(settings) {
     if (settings.tagWarning || settings.groupSelectionInvalid || settings.authorWarning) throw new Error("保存データに異常があります。状態を再確認してください。");
-    const value = Object.fromEntries([...transferFlags.filter(key => key !== "legacyMode"), "keepNoteHeaderVisible", "hideLikeCounts", "mode", "noteUserId", "tagGroups", "selectedTagGroupId", "authorDisplayRules"].map(key => [key, key === "mode" ? modeOf(settings) : ["keepNoteHeaderVisible", "hideLikeCounts"].includes(key) ? settings[key] ?? false : key === "authorDisplayRules" ? settings[key] ?? [] : settings[key]]));
+    const optionalFlags = ["keepNoteHeaderVisible", "hideLikeCounts", "strictUserBlockEnabled"];
+    const value = Object.fromEntries([...transferFlags.filter(key => key !== "legacyMode"), ...optionalFlags, "mode", "noteUserId", "tagGroups", "selectedTagGroupId", "authorDisplayRules"].map(key => [key, key === "mode" ? modeOf(settings) : optionalFlags.includes(key) ? settings[key] === true : key === "authorDisplayRules" ? normalizeHiddenAuthors(settings[key] ?? [], settings.noteUserId) : settings[key]]));
     value.tagGroups = value.tagGroups.map(group => ({ id: group.id, name: group.name, items: group.tags.map(item => typeof item === "string" ? { type: "tag", tag: item } : item) }));
     return { ...validateTransferSettings(value, value.tagGroups.length === 8 ? 9 : 8), theme: themeOf(settings) };
   }
@@ -393,7 +410,7 @@
     if (wrapped) for (const key of Object.keys(document)) {
       if (key !== "settings" && !metadata.has(key)) skip(key, "設定ラッパーの未対応項目です。");
     }
-    const flags = new Set([...transferFlags.filter(k => k !== "legacyMode"), "keepNoteHeaderVisible", "hideLikeCounts"]);
+    const flags = new Set([...transferFlags.filter(k => k !== "legacyMode"), "keepNoteHeaderVisible", "hideLikeCounts", "strictUserBlockEnabled"]);
     const scalar = new Set([...flags, "noteUserId", "mode", "theme", "selectedTagGroupId", "legacyMode"]);
     const fieldsOnly = (value, keys, path) => {
       for (const key of Object.keys(value)) if (!keys.includes(key)) skip(`${path}.${key}`, "未対応の項目です。");
@@ -431,6 +448,8 @@
     for (const key of Object.keys(source)) {
       const value = source[key];
       if (metadata.has(key)) continue;
+      // 作者ルールは自己IDの変更を反映してから扱う。
+      if (key === "authorDisplayRules") continue;
       if (key === "favoriteGroupDisplay") {
         if (!["normal", "double"].includes(value)) {
           skip(key, "normal・doubleのいずれかにしてください。");
@@ -479,18 +498,22 @@
         });
         continue;
       }
-      if (key === "authorDisplayRules") {
-        const rules = list(value, key, (rule, path) => {
-          if (!object(rule)) throw new Error("作者ルールはオブジェクトにしてください。");
-          const clean = fieldsOnly(rule, ["userId", "displayName", "action"], path);
-          if (!Object.hasOwn(clean, "displayName")) clean.displayName = "";
-          return validateAuthors([clean])[0];
-        }, rule => rule.userId.toLowerCase());
-        if (rules !== null) settings.authorDisplayRules = rules;
-        continue;
-      }
       skip(key, "ひきこもりnoteでは未対応の項目です。");
     }
+    const authorKey = "authorDisplayRules";
+    if (Object.hasOwn(source, authorKey)) {
+      const incoming = source[authorKey];
+      const normalized = normalizeHiddenAuthors(incoming, settings.noteUserId);
+      if (normalized !== incoming) skip(authorKey, "自分または予約語の非表示登録を除外しました。");
+      const rules = list(normalized, authorKey, (rule, path) => {
+        if (!object(rule)) throw new Error("作者ルールはオブジェクトにしてください。");
+        const clean = fieldsOnly(rule, ["userId", "displayName", "action"], path);
+        if (!Object.hasOwn(clean, "displayName")) clean.displayName = "";
+        return validateAuthors([clean])[0];
+      }, rule => rule.userId.toLowerCase());
+      if (rules !== null) settings.authorDisplayRules = rules;
+    }
+    settings.authorDisplayRules = normalizeHiddenAuthors(settings.authorDisplayRules, settings.noteUserId);
     const articleIds = new Set();
     // 省略された現在のグループを優先し、明示された一覧の重複記事だけを無視する。
     const orderedGroups = [...settings.tagGroups].sort((a, b) => Number(changedGroups.has(a.id)) - Number(changedGroups.has(b.id)));
@@ -595,6 +618,7 @@
   globalThis.HikikomoriNote = Object.freeze({ settingsKey, isHome, isDashboard, shouldRedirect, normalizeUserId, readSettings, profileUrl,
     modeOf, operationModes, availableGroups, selectedGroupId, groupSymbols, themeOf, usesTags, usesFollowing, usesLogoBack, favoriteTouchHandle,
     exportSettings, parseSettingsExport, inspectSettingsImport, settingsToken, authorId, authorName, isSelf, authorRule, authorLabel, sortAuthors,
+    excludedHiddenAuthor, normalizeHiddenAuthors, strictUserBlockActive,
     favorite, favoriteKey, favoriteLabel, favoriteUrl, favoriteClickPosition, authorSearchUrl, searchedAuthor, favoriteUser, favoriteMagazine, favoriteMembership, favoriteArticle, articleAddress, favoriteSchema, bookIconPath, membershipIconPath, membershipPage, questionPage,
     normalizeTag, normalizeTagCandidates, bulkFavorite, bulkFavoriteCandidates, addableTag, inspectTags, tagUrl, articleSearchTabUrl, pageKind, hasFavoriteMenu, isArticle, isPreviewArticle, groupIds, groupName, normalizeGroupName, selectedGroup, defaultSettings });
 })();

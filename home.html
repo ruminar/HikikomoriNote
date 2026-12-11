@@ -13,7 +13,7 @@
 </head>
 <body>
   <main>
-    <header><h1>ひきこもりnote</h1><span id="version" class="muted">0.3.11</span></header>
+    <header><h1>ひきこもりnote</h1><span id="version" class="muted">0.4.0</span></header>
     <p id="mode" class="muted">設定とホームの転送状態を確認しています…</p>
     <p id="status" role="status" aria-live="polite"></p>
     <p id="tag-warning" class="warning" role="alert" hidden></p>
@@ -112,6 +112,8 @@
         </section>
         <section id="panel-authors" aria-labelledby="authors-heading" hidden>
           <h2 id="authors-heading">ユーザーの表示管理</h2>
+          <label class="check-option" for="strict-user-block"><input id="strict-user-block" type="checkbox" aria-describedby="strict-user-block-help" disabled>非表示ユーザをミュートでなく完全ブロックする</label>
+          <p id="strict-user-block-help" class="muted">ONにすると、非表示ユーザの記事や関連情報、通知、コメント、リンクを非表示または無効化し、直接アクセスも制限します。OFFにすると従来のミュート動作に戻ります。</p>
           <p id="authors-state" class="muted" role="status"></p>
           <h3 id="authors-hidden-heading">非表示</h3>
           <ul id="authors-hidden" class="author-list"></ul>
@@ -142,7 +144,7 @@
       </div>
     </div>
     <p class="muted">ブラウザの拡張アイコンを押すと、ONに戻してこの画面を開きます。</p>
-    <footer>非公式拡張 · 0.3.11 · note株式会社とは関係ありません。<br>この画面は拡張内にあり、noteの通常ホームを読み込みません。記事の取得・表示・操作はnote公式画面で行います。</footer>
+    <footer>非公式拡張 · 0.4.0 · note株式会社とは関係ありません。<br>この画面は拡張内にあり、noteの通常ホームを読み込みません。記事の取得・表示・操作はnote公式画面で行います。</footer>
   </main>
   <dialog id="confirm-dialog" aria-labelledby="confirm-message"><p id="confirm-message"></p><div class="settings-actions"><button id="confirm-cancel" type="button" class="secondary">キャンセル</button><button id="confirm-accept" type="button">実行する</button></div></dialog>
 </body>

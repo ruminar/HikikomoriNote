@@ -143,6 +143,8 @@
     byId("tag-discovery-clear").disabled = discoveryBlocked || copyingPrompt;
     byId("tag-discovery-copy").disabled = discoveryBlocked || copyingPrompt || !discovery || Boolean(state?.tagWarning);
     byId("nav-authors").disabled = !state;
+    byId("strict-user-block").disabled = blocked;
+    byId("strict-user-block").checked = state?.strictUserBlockEnabled === true;
     const authorBlocked = blocked || !state?.noteUserId || Boolean(state?.authorWarning);
     for (const id of ["authors-hidden", "authors-allowed"]) for (const button of byId(id).querySelectorAll("button")) {
       button.disabled = blocked || Boolean(state?.authorWarning) || (button.dataset.remove !== "true" && (authorBlocked || button.dataset.self === "true"));
@@ -400,6 +402,10 @@
     }
   }
   function mutateTag(operation, options) { return perform(() => platform.tag(operation), options); }
+  byId("strict-user-block").onchange = event => {
+    const strictUserBlockEnabled = event.target.checked;
+    void perform(() => platform.save({ strictUserBlockEnabled }), { kind: "author" });
+  };
   for (const [field, id] of Object.entries(fields)) {
     byId(id).addEventListener(field === "noteUserId" ? "input" : "change", () => { dirty.add(field); if (field === "mode") updateModeHelp(); });
   }

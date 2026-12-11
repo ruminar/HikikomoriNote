@@ -2757,5 +2757,5 @@
       hiddenCards.clear(); doc.removeEventListener?.("visibilitychange", onVisibility);
     } };
   }
-  globalThis.HikikomoriNoteUi = Object.freeze({ create, createLikeVisibility, isOfficialHeaderLogo });
+  globalThis.HikikomoriNoteUi = Object.freeze({ create, createLikeVisibility, isOfficialHeaderLogo, articleCardContainer });
 })();

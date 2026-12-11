@@ -270,11 +270,11 @@ test('背景は作者ページ以外の要求・別作者の要求・設定全�
  response=await send({type:'current-author-operation',patch:{operation:operation(f),source:'article',pageUrl:articleUrl}});assert.equal(response.ok,true);
  page=null;response=await send({type:'current-author-operation',patch:{operation:operation(f),source:'article',pageUrl:articleUrl}});assert.equal(response.code,'CONFLICT');
 });
-test('作者変更後は古い設定JSONの確認トークンを拒否し、自己ID変更後は登録済みでも対象外',async()=>{
+test('作者変更後は古い設定JSONの確認トークンを拒否し、自己ID変更で自身の非表示登録を除去する',async()=>{
  const f=backend(),before=f.core.readSettings(f.state),json=f.core.exportSettings(before),expectedToken=f.core.settingsToken(before);
  await f.controller.author(operation(f));await assert.rejects(f.controller.importSettings({json,expectedToken}),{code:'CONFLICT'});
- await f.controller.save({noteUserId:'YeKu'});assert.equal(f.core.isSelf(f.core.readSettings(f.state),'yeku'),true);assert.equal(f.state.authorDisplayRules.length,1);
- await f.controller.author(operation(f,'yeku',null));assert.equal(f.state.authorDisplayRules.length,0);
+ await f.controller.save({noteUserId:'YeKu'});assert.equal(f.core.isSelf(f.core.readSettings(f.state),'yeku'),true);assert.equal(f.state.authorDisplayRules.length,0);
+ await f.controller.save({noteUserId:'me'});assert.equal(f.state.authorDisplayRules.length,0);
 });
 
 test('管理画面の背景要求では新規登録を拒否し、既存ユーザーの名前を変えず状態だけを変更',async()=>{

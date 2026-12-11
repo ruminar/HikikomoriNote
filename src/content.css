@@ -337,3 +337,48 @@ form[data-hikikomori-note-search-clear-layout] > [data-name="Field"] { flex: 1; 
 .hikikomori-note-related-toggle { box-sizing: border-box; flex: 0 0 auto; min-width: 48px; min-height: 36px; padding: 8px 12px; border: 1px solid var(--color-border-default, GrayText); border-radius: 999px; background: var(--color-surface-normal, Canvas); color: var(--color-text-primary, CanvasText); font: bold 12px/1.4 system-ui, sans-serif; cursor: pointer; }
 .hikikomori-note-related-toggle[aria-pressed="true"] { background: var(--color-surface-tertiary, Highlight); color: var(--color-text-invert, HighlightText); }
 .hikikomori-note-related-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+[data-hikikomori-note-user-block-hidden],
+html[data-hikikomori-note-user-block-page] body > :not([data-hikikomori-note-user-block-screen]) {
+  display: none !important;
+}
+
+[data-hikikomori-note-user-block-link] {
+  cursor: default !important;
+  text-decoration: none !important;
+}
+
+[data-hikikomori-note-user-block-screen] {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: clamp(1rem, 5vw, 3rem);
+  color: var(--color-text-primary, CanvasText);
+  background: var(--color-background-primary, Canvas);
+}
+
+[data-hikikomori-note-user-block-screen] h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+}
+
+[data-hikikomori-note-user-block-screen] div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+[data-hikikomori-note-user-block-screen] :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--color-border-default, currentColor);
+  border-radius: 0.5rem;
+  color: inherit;
+  background: var(--color-surface-normal, Canvas);
+  font: inherit;
+  cursor: pointer;
+}

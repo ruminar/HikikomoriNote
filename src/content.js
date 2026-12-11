@@ -3,6 +3,7 @@
   "use strict";
   const core = globalThis.HikikomoriNote;
   const platform = globalThis.HikikomoriNotePlatform;
+  const userBlock = globalThis.HikikomoriNoteUserBlock?.create(document, window, platform);
   function readView(value) {
     const state = core.readSettings(value);
     if (value?.tagWarning) state.tagWarning = value.tagWarning;
@@ -87,6 +88,7 @@
   let interval;
   let observer;
   let scheduled = false;
+  let blockedPage = false;
   let logoBackPending = false;
   async function logoBack() {
     if (logoBackPending) return;
@@ -125,9 +127,11 @@
     clearInterval(interval);
     observer?.disconnect();
     restoreLinks();
+    userBlock?.stop();
     noteUi?.stop();
     try { unsubscribe?.(); } catch { /* 拡張の再読み込み */ }
     document.removeEventListener("click", onClick, true);
+    for (const type of ["auxclick", "keydown", "contextmenu"]) document.removeEventListener(type, onBlockAction, true);
     window.removeEventListener("popstate", checkHome);
     window.removeEventListener("pageshow", checkHome);
     window.removeEventListener("resize", checkHome);
@@ -148,21 +152,34 @@
   }
   function checkHome() {
     if (enabled() && core.shouldRedirect(location.href, settings)) location.replace(platform.homeUrl());
-    if (!stopped && settings) noteUi?.update(settings, location.href);
-    else if (!stopped) noteUi?.prepareSidebar?.(location.href);
+    if (stopped) return;
+    if (!settings) { noteUi?.prepareSidebar?.(location.href); return; }
+    const restricted = userBlock?.update(settings, location.href);
+    if (restricted) {
+      if (!blockedPage) noteUi?.update({ ...settings, enabled: false }, location.href);
+    } else {
+      noteUi?.update(settings, location.href);
+      userBlock?.flush();
+    }
+    blockedPage = restricted;
   }
   function scheduleSync(records) {
+    const blockChanged = userBlock?.observe(records ?? []);
     const own = node => node.nodeType === 1 && (node.hasAttribute?.("data-hikikomori-note-owned") || node.closest?.("[data-hikikomori-note-owned]"));
-    if (records?.length && records.every(record => own(record.target) ||
+    const ownOnly = records?.length && records.every(record => own(record.target) ||
         (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].length &&
-          [...record.addedNodes, ...record.removedNodes].every(own)))) return;
-    noteUi?.invalidatePaidCards?.();
+          [...record.addedNodes, ...record.removedNodes].every(own)));
+    if (ownOnly && !blockChanged) return;
+    if (!ownOnly) noteUi?.invalidatePaidCards?.();
     if (scheduled || stopped) return;
     scheduled = true;
     queueMicrotask(() => { scheduled = false; if (!stopped) { syncDashboardLinks(); checkHome(); } });
   }
+  function onBlockAction(event) {
+    return !stopped && userBlock?.intercept(event);
+  }
   function onClick(event) {
-    if (!enabled() || event.defaultPrevented || event.button !== 0 ||
+    if (onBlockAction(event) || !enabled() || event.defaultPrevented || event.button !== 0 ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const anchor = event.composedPath().find(node => node?.tagName === "A");
     if (!anchor || anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) return;
@@ -191,13 +208,14 @@
   async function start() {
     try {
       document.addEventListener("click", onClick, true);
+      for (const type of ["auxclick", "keydown", "contextmenu"]) document.addEventListener(type, onBlockAction, true);
       window.addEventListener("popstate", checkHome);
       window.addEventListener("pageshow", checkHome);
       window.addEventListener("resize", checkHome);
       window.navigation?.addEventListener("navigate", onNavigate);
       window.navigation?.addEventListener("currententrychange", checkHome);
       observer = new MutationObserver(scheduleSync);
-      observer.observe(document, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["href", "src", "alt", "class", "hidden", "style", "aria-hidden", "data-header-state", "aria-label", "aria-pressed", "data-id", "role", "type", "tabindex", "onclick", "contenteditable"] });
+      observer.observe(document, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["href", "src", "alt", "class", "id", "data-name", "data-creator-key", "data-comment-id", "data-link-type", "hidden", "style", "aria-hidden", "data-header-state", "aria-label", "aria-pressed", "data-id", "role", "type", "tabindex", "onclick", "contenteditable"] });
       noteUi?.prepareSidebar?.(location.href);
       unsubscribe = platform.subscribe(value => {
         if (stopped) return;
