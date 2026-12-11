@@ -39,10 +39,11 @@ async function pageFixture(patch = {}) {
   const document = documentFromHtml(source("author-search.html"));
   document.documentElement = document.querySelector("html");
   const moves = [];
-  const { c, name, core } = fixture({ document, location: { hash: "#hidden_id", assign: url => moves.push(url) }, history: { length: 1 } });
+  const { c, name, core } = fixture({ document, location: { hash: "#hidden_id", assign: url => moves.push(url) },
+    history: { length: 2 }, navigation: { canGoBack: false } });
   const home = "chrome-extension://test/home.html";
   let settings = { ...core.defaultSettings(), noteUserId: "myself", authorDisplayRules: [hidden], ...patch };
-  c[name + "Platform"] = { homeUrl: () => home, load: async () => settings };
+  c[name + "Platform"] = { homeUrl: () => home, load: async () => settings, goBackUnrestricted: () => moves.push("back") };
   vm.runInContext(source("src/author-search.js"), c);
   await new Promise(resolve => setImmediate(resolve));
   const node = id => document.getElementById("author-search-" + id);
@@ -68,6 +69,12 @@ test("案内に作者名を表示し、有効な別の作者検索だけ送信�
   input.value = "from:@public_id";
   await submit();
   assert.deepEqual(moves, [core.authorSearchUrl("public_id")]);
+});
+
+test("案内のブラウザバックは別オリジンの履歴も扱う", async () => {
+  const { moves, node } = await pageFixture();
+  node("back").onclick();
+  assert.deepEqual(moves, ["back"]);
 });
 
 test("案内のボタンから現在表示している作者の表示管理、設定、フォロー中のTLを開く", async () => {

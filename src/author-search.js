@@ -20,10 +20,7 @@
     profileButton.hidden = Boolean(core.strictUserBlockActive?.(settings));
   }
 
-  byId("author-search-back").onclick = () => {
-    if (history.length > 1 && globalThis.navigation?.canGoBack !== false) platform.goBackUnrestricted();
-    else location.assign(platform.homeUrl());
-  };
+  byId("author-search-back").onclick = () => platform.goBackUnrestricted();
   byId("author-search-settings").onclick = () => {
     const target = displayedAuthorId ? "/" + encodeURIComponent(displayedAuthorId) : "";
     location.assign(platform.homeUrl() + "#authors" + target);
