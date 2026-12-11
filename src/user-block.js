@@ -259,7 +259,11 @@
       const homeLink = doc.createElement("a");
       homeLink.href = platform.homeUrl();
       homeLink.textContent = "専用ホーム";
-      controls.append(back, settingsLink, homeLink);
+      const following = doc.createElement("button");
+      following.type = "button";
+      following.textContent = "フォロー中のTL";
+      following.onclick = () => win.location.assign("https://note.com/following");
+      controls.append(back, settingsLink, homeLink, following);
       screen.append(title, identity, message, controls);
       doc.body.append(screen);
       title.focus();

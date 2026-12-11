@@ -130,6 +130,10 @@ test("専用画面は対象の記事・プロフィール・所有者付きル�
     f.win.history.length = 1;
     panel.querySelector("button").onclick();
     assert.equal(f.moves.at(-1), "moz-extension://extension/home.html");
+    const following = [...panel.querySelectorAll("button")].find(button => button.textContent === "フォロー中のTL");
+    assert.equal(following?.type, "button");
+    following.onclick();
+    assert.equal(f.moves.at(-1), "https://note.com/following");
     f.win.history.length = 3;
   }
   assert.equal(f.control.update({ ...settings, enabled: false }, "https://note.com/blocked"), false);
