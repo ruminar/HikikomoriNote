@@ -35,33 +35,63 @@ test("非表示の作者を単独で指定した記事検索のみ停止する",
   }
 });
 
-test("案内に作者名と設定へのリンクを表示し、有効な別の作者検索だけ送信する", async () => {
+async function pageFixture(patch = {}) {
   const document = documentFromHtml(source("author-search.html"));
   document.documentElement = document.querySelector("html");
   const moves = [];
   const { c, name, core } = fixture({ document, location: { hash: "#hidden_id", assign: url => moves.push(url) }, history: { length: 1 } });
   const home = "chrome-extension://test/home.html";
-  let settings = { ...core.defaultSettings(), noteUserId: "myself", authorDisplayRules: [hidden] };
+  let settings = { ...core.defaultSettings(), noteUserId: "myself", authorDisplayRules: [hidden], ...patch };
   c[name + "Platform"] = { homeUrl: () => home, load: async () => settings };
   vm.runInContext(source("src/author-search.js"), c);
   await new Promise(resolve => setImmediate(resolve));
   const node = id => document.getElementById("author-search-" + id);
+  const submit = () => node("form").onsubmit({ preventDefault() {} });
+  return { core, home, moves, node, submit, change: patch => { settings = { ...settings, ...patch }; } };
+}
+
+test("案内に作者名と設定へのリンクを表示し、有効な別の作者検索だけ送信する", async () => {
+  const { core, home, moves, node, submit, change } = await pageFixture();
   assert.match(node("notice").textContent, /非表示の作者（@hidden_id）/);
   assert.equal(node("settings").href, home + "#authors/hidden_id");
   const input = node("query");
   assert.equal(input.getAttribute("value"), "from:@");
-  const submit = () => node("form").onsubmit({ preventDefault() {} });
   for (const query of ["from:@", "from:@hidden_id", "from:@other keyword"]) {
     input.value = query;
     await submit();
     assert.deepEqual(moves, []);
   }
   input.value = "from:@another";
-  settings = { ...settings, authorDisplayRules: [hidden, { userId: "another", action: "hide", displayName: "もう一人" }] };
+  change({ authorDisplayRules: [hidden, { userId: "another", action: "hide", displayName: "もう一人" }] });
   await submit();
   assert.match(node("notice").textContent, /もう一人（@another）/);
   assert.deepEqual(moves, []);
   input.value = "from:@public_id";
   await submit();
   assert.deepEqual(moves, [core.authorSearchUrl("public_id")]);
+});
+
+test("ミュートの案内から現在表示している作者のクリエイターページを開く", async () => {
+  const { moves, node, submit, change } = await pageFixture();
+  const button = node("profile");
+  assert.equal(button.hidden, false);
+  await button.onclick();
+  assert.deepEqual(moves, ["https://note.com/hidden_id"]);
+  change({ authorDisplayRules: [hidden, { userId: "another", action: "hide", displayName: "" }] });
+  node("query").value = "from:@another";
+  await submit();
+  await button.onclick();
+  assert.deepEqual(moves, ["https://note.com/hidden_id", "https://note.com/another"]);
+});
+
+test("完全ブロックではボタンを隠し、案内を開いた後に設定が変わった場合も遷移しない", async () => {
+  const blocked = await pageFixture({ strictUserBlockEnabled: true });
+  assert.equal(blocked.node("profile").hidden, true);
+  await blocked.node("profile").onclick();
+  assert.deepEqual(blocked.moves, []);
+  const muted = await pageFixture();
+  muted.change({ strictUserBlockEnabled: true });
+  await muted.node("profile").onclick();
+  assert.equal(muted.node("profile").hidden, true);
+  assert.deepEqual(muted.moves, []);
 });
