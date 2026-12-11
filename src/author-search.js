@@ -7,8 +7,8 @@
   const submit = byId("author-search-submit");
   const status = byId("status");
   const notice = byId("author-search-notice");
-  const settingsLink = byId("author-search-settings");
   const profileButton = byId("author-search-profile");
+  const followingButton = byId("author-search-following");
   const requestedId = /^#([a-zA-Z0-9_]+)$/.exec(location.hash)?.[1];
   let displayedAuthorId;
 
@@ -16,7 +16,6 @@
     const id = "@" + rule.userId;
     const name = rule.displayName ? `${rule.displayName}（${id}）` : id;
     notice.textContent = `${name} は非表示に設定されているため、記事検索を中止しました。`;
-    settingsLink.href = platform.homeUrl() + "#authors/" + encodeURIComponent(rule.userId);
     displayedAuthorId = rule.userId;
     profileButton.hidden = Boolean(core.strictUserBlockActive?.(settings));
   }
@@ -25,6 +24,12 @@
     if (history.length > 1 && globalThis.navigation?.canGoBack !== false) platform.goBackUnrestricted();
     else location.assign(platform.homeUrl());
   };
+  byId("author-search-settings").onclick = () => {
+    const target = displayedAuthorId ? "/" + encodeURIComponent(displayedAuthorId) : "";
+    location.assign(platform.homeUrl() + "#authors" + target);
+  };
+  byId("author-search-options").onclick = () => location.assign(platform.homeUrl() + "#settings");
+  followingButton.onclick = () => location.assign("https://note.com/following");
   profileButton.onclick = async () => {
     const id = displayedAuthorId;
     if (!id || profileButton.hidden || profileButton.disabled) return;
@@ -74,6 +79,7 @@
     try {
       const settings = core.readSettings(await platform.load());
       document.documentElement.setAttribute("data-theme", settings.theme);
+      followingButton.hidden = !core.usesFollowing(settings);
       const rule = requestedId ? core.authorRule(settings, requestedId) : null;
       if (rule?.action === "hide") showAuthor(rule, settings);
     } catch {

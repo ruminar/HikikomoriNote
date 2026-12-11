@@ -50,10 +50,9 @@ async function pageFixture(patch = {}) {
   return { core, home, moves, node, submit, change: patch => { settings = { ...settings, ...patch }; } };
 }
 
-test("案内に作者名と設定へのリンクを表示し、有効な別の作者検索だけ送信する", async () => {
-  const { core, home, moves, node, submit, change } = await pageFixture();
+test("案内に作者名を表示し、有効な別の作者検索だけ送信する", async () => {
+  const { core, moves, node, submit, change } = await pageFixture();
   assert.match(node("notice").textContent, /非表示の作者（@hidden_id）/);
-  assert.equal(node("settings").href, home + "#authors/hidden_id");
   const input = node("query");
   assert.equal(input.getAttribute("value"), "from:@");
   for (const query of ["from:@", "from:@hidden_id", "from:@other keyword"]) {
@@ -69,6 +68,20 @@ test("案内に作者名と設定へのリンクを表示し、有効な別の�
   input.value = "from:@public_id";
   await submit();
   assert.deepEqual(moves, [core.authorSearchUrl("public_id")]);
+});
+
+test("案内のボタンから現在表示している作者の表示管理、設定、フォロー中のTLを開く", async () => {
+  const { home, moves, node, submit, change } = await pageFixture();
+  assert.equal(node("following").hidden, false);
+  change({ authorDisplayRules: [hidden, { userId: "another", action: "hide", displayName: "" }] });
+  node("query").value = "from:@another";
+  await submit();
+  for (const id of ["settings", "options", "following"]) {
+    const button = node(id);
+    assert.equal(button.tagName, "BUTTON");
+    button.onclick();
+  }
+  assert.deepEqual(moves, [home + "#authors/another", home + "#settings", "https://note.com/following"]);
 });
 
 test("ミュートの案内から現在表示している作者のクリエイターページを開く", async () => {
@@ -94,4 +107,9 @@ test("完全ブロックではボタンを隠し、案内を開いた後に設�
   await muted.node("profile").onclick();
   assert.equal(muted.node("profile").hidden, true);
   assert.deepEqual(muted.moves, []);
+});
+
+test("重度ひきこもりモードではフォロー中のTLを表示しない", async () => {
+  const { node } = await pageFixture({ mode: "severe" });
+  assert.equal(node("following").hidden, true);
 });
