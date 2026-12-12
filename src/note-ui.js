@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* 確認済みのナビゲーション・関連商品・記事おすすめ枠を扱う。詳細はdocs/note-dom.md。 */
 (() => {
   "use strict";

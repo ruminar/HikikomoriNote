@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* Chromiumのルール形式と、設定・ルールの単一書込制御。通信内容は取得しない。 */
 (() => {
   "use strict";

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* おしゃべりnoteの公開記事URL・前後情報・可視本文抽出だけを移植。保存・AI送信は行わない。 */
 (() => {
   "use strict";

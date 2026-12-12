@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* note埋め込み内だけでスキ数を制御する。記事本文・作者UI・背景処理への操作要求は扱わない。 */
 (() => {
   "use strict";

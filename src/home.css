@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 :root { --page-bg: #f6f7f2; --surface: #ffffff; --text: #283b35; --muted: #59685e; --border: #d9dfd5; --input-border: #728579; --accent: #285d4b; --accent-text: #ffffff; --link: #245c49; --focus: #b06923; --status: #704014; --warning-bg: #fff2db; --warning-border: #ba7e24; --hover: rgba(40,93,75,.08); color-scheme: light; color: var(--text); background: var(--page-bg); font: 16px/1.7 system-ui, sans-serif; }
 :root[data-theme="dark"] { color-scheme: dark; --page-bg: #17201e; --surface: #222e2a; --text: #e4eee8; --muted: #b6c8bc; --border: #4b6055; --input-border: #799585; --accent: #a6d2b8; --accent-text: #17271d; --link: #b0dec4; --focus: #f5c56c; --status: #f1ce8b; --warning-bg: #3d3020; --warning-border: #bf9759; --hover: rgba(166,210,184,.12); }
 @media (prefers-color-scheme: dark) {

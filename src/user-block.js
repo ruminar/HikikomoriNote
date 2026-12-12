@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* 非表示ユーザーの完全ブロック。note の操作や通信設定は変更しない。 */
 (() => {
   "use strict";

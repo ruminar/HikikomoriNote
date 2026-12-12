@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 "use strict";
 // ChromiumはService Workerから読込。Firefoxはmanifestのbackground.scriptsで順に読込。
 if (typeof importScripts === "function") {

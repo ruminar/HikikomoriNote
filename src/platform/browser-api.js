@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* 拡張APIの差分はこのファイル内に閉じ込める。 */
 (() => {
   "use strict";

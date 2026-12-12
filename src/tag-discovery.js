@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* 入力元を保存先から分離する。外部AIへの通信・本文の保存は行わない。 */
 (() => {
   "use strict";

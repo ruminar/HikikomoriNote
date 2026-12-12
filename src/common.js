@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* ブラウザAPIにもnoteのDOM構造にも依存しない処理。 */
 (() => {
   "use strict";

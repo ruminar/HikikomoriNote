@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 (() => {
   "use strict";
   const core = globalThis.HikikomoriNote ?? globalThis.OshaberiNote;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* ホームと、利用者が無効化したダッシュボードへの導線を扱う。 */
 (() => {
   "use strict";

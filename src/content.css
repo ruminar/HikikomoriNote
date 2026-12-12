@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* 自分で付けた属性のある導線だけを非表示にし、設定解除時は属性を外す。 */
 .hikikomori-note-navigation-root > div.py-4,
 .hikikomori-note-navigation-root > div[class~="lg:contents"] > div.py-4,
