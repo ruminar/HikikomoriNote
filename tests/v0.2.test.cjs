@@ -2638,6 +2638,55 @@ test('タグの新構造の300円カードを全モード・tagとhashtagで隠�
   f.ui.update(settings,'https://note.com/notes/purchased');assert.equal(card.hasAttribute(paidMarker),false);f.ui.update(settings,url);f.ui.stop();assert.equal(card.hasAttribute(paidMarker),false);
  }
 });
+test('ランキングと特集ページの有料記事は既存のカード判定で隠す',()=>{
+ const layouts = [
+  ['https://note.com/topic/challenge', ['grid-cell', 'sm:w-48']],
+  ['https://note.com/topic/career', ['grid-cell', 'sm:w-48', 'sm:w-64', 'sm:w-80']],
+  ['https://note.com/ranking/AI基盤モデル/2026/年間', ['grid-cell', 'sm:w-48']],
+  ['https://note.com/ranking/買ってよかったもの/くらしのアイテム/2026/年間/?tab=brands', ['grid-cell', 'sm:w-48']]
+ ];
+ for (const [url, classes] of layouts) for (const width of classes) {
+  const horizontal = width !== 'grid-cell';
+  const f = homeArticleFixture();
+  const settings = f.core.readSettings({...groups(), hidePaidArticles:true, noteUserId:'me'});
+  const slot = f.doc.getElementById('paid-slot'), card = f.doc.getElementById('home-paid-card');
+  slot.className = horizontal ? 'h-auto shrink-0 w-36 ' + width : width;
+  if (url.endsWith('/career') && width === 'sm:w-48') card.querySelector('a').className = 'absolute z-0 overflow-hidden -inset-2';
+  const target = horizontal ? slot : card;
+  f.ui.update(settings,url);
+  assert.equal(target.hasAttribute(paidMarker),true,url + " " + width);
+  assert.equal((horizontal ? card : slot).hasAttribute(paidMarker),false);
+  for (const id of ['home-list', 'free-slot']) assert.equal(f.doc.getElementById(id).hasAttribute(paidMarker),false);
+  f.ui.update({...settings, authorDisplayRules:[{userId:'creator', displayName:'作者', action:'allow'}]},url);
+  assert.equal(target.hasAttribute(paidMarker),false);
+  f.ui.update(settings,url);
+  assert.equal(target.hasAttribute(paidMarker),true);
+  f.ui.update({...settings, hidePaidArticles:false},url);
+  assert.equal(target.hasAttribute(paidMarker),false);
+  f.ui.update(settings,url);
+  f.ui.update(settings,'https://note.com/notes/purchased');
+  assert.equal(target.hasAttribute(paidMarker),false);
+ }
+});
+test('関連記事一覧の有料カードはPC・スマートフォンの両方の枠ごと隠す',()=>{
+ const url = 'https://note.com/interests/%E3%82%84%E3%81%A3%E3%81%A6%E3%81%BF%E3%81%9F';
+ for (const layout of ['hidden sm:block', 'block sm:hidden']) {
+  const f = homeArticleFixture();
+  const settings = f.core.readSettings({...groups(), hidePaidArticles:true});
+  const list = f.doc.getElementById('home-list'), paid = f.doc.getElementById('paid-slot'), free = f.doc.getElementById('free-slot');
+  list.className = 'grid-cols-[repeat(auto-fit,_minmax(12.5rem,1fr))] gap-x-4 gap-y-8 sm:grid';
+  paid.className = free.className = layout;
+  f.ui.update(settings,url);
+  assert.equal(paid.hasAttribute(paidMarker),true,layout);
+  assert.equal(free.hasAttribute(paidMarker),false);
+  assert.equal(list.hasAttribute(paidMarker),false);
+  f.ui.update({...settings,hidePaidArticles:false},url);
+  assert.equal(paid.hasAttribute(paidMarker),false);
+  f.ui.update(settings,'https://note.com/interests/sample/unknown');
+  assert.equal(paid.hasAttribute(paidMarker),false);
+  assert.equal(f.doc.getElementById('home-paid-card').hasAttribute(paidMarker),false);
+ }
+});
 test('投稿企画の既定・新着・人気・急上昇で有料カードを隠す',()=>{
  const url='https://note.com/contest/AIで広がった2026';
  for(const suffix of ['', '?f=new', '?f=popular', '?f=hot']){

@@ -234,6 +234,7 @@ test("外部更新・選択変更・OFF・ページ変更・停止で古いド�
 const menuUrls = ["https://note.com/following?view=all#top", "https://note.com/tag/Tag", "https://note.com/hashtag/%E5%89%B5%E4%BD%9C",
   "https://note.com/search?q=%23Tag&context=note", "https://note.com/search?q=from:@sample_author&context=note", "https://note.com/search?q=from:@sample_author&context=magazine",
   "https://note.com/search?q=from:@sample_author&context=user", "https://note.com/search?q=from:@sample_author&context=circle", "https://note.com/search?q=&context=note&mode=search&sort=new",
+  "https://note.com/ranking/AI基盤モデル/2026/年間", "https://note.com/ranking/買ってよかったもの/くらしのアイテム/2026/年間/?tab=brands",
   "https://note.com/topic/computer_it", "https://note.com/topic/computer_it/ai", "https://note.com/help", "https://note.com/help/pg/event"];
 test("お気に入りがある全左メニューへ並べ替え・移動・削除を適用し、広幅／狭幅と4／8グループを維持", async () => {
   for (const url of menuUrls) for (const mobile of [false, true]) for (const mode of ["normal", "normal-double"]) {
@@ -252,7 +253,8 @@ test("お気に入りがある全左メニューへ並べ替え・移動・削�
 });
 test("グループのない専用ナビや対象外モードへグループ欄を追加しない", async () => {
   for (const url of ["https://note.com/sample_author/n/n123", "https://note.com/sample_author", "https://note.com/qa/sample_author", "https://note.com/sample_author/membership",
-    "https://note.com/sample_author/m/m123", "https://note.com/notes/viewed", "https://note.com/help/unknown", "https://evil.test/tag/Tag"]) {
+    "https://note.com/sample_author/m/m123", "https://note.com/notes/viewed", "https://note.com/help/unknown", "https://evil.test/tag/Tag",
+    "https://note.com/ranking/AI基盤モデル", "https://evil.test/ranking/AI基盤モデル/2026/年間"]) {
     const f = await fixture({}, { url }); assert.equal(f.rows().length, 0, url); assert.equal(f.core.hasFavoriteMenu(url), false, url);
   }
   for (const patch of [{ mode: "severe" }, { mode: "social" }, { enabled: false }]) { const f = await fixture(patch); assert.equal(f.rows().length, 0); }

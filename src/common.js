@@ -254,6 +254,7 @@
       if (/^\/following\/?$/.test(parsed.pathname)) return { type: "following" };
       if (/^\/search\/?$/.test(parsed.pathname)) return { type: "search" };
       if (/^\/topic\/[^/]+(?:\/[^/]+)*\/?$/.test(parsed.pathname)) return { type: "topic" };
+      if (/^\/ranking\/[^/]+(?:\/[^/]+)?\/\d{4}\/[^/]+\/?$/.test(parsed.pathname)) return { type: "ranking" };
       if (/^\/help(?:\/pg\/[^/]+(?:\/[^/]+)*)?\/?$/.test(parsed.pathname)) return { type: "help" };
       const match = /^\/(?:tag|hashtag)\/([^/]+)\/?$/.exec(parsed.pathname);
       if (match) return { type: "tag", tag: decodeURIComponent(match[1]) };
@@ -275,7 +276,7 @@
   }
   // お気に入りグループを描画する共通メニューの画面。記事等の専用ナビは含めない。
   function hasFavoriteMenu(url) {
-    return ["following", "tag", "search", "topic", "help"].includes(pageKind(url)?.type);
+    return ["following", "tag", "search", "topic", "help", "ranking"].includes(pageKind(url)?.type);
   }
   function membershipPage(url) {
     try {

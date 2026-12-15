@@ -803,10 +803,10 @@
     const headerSidebar = "data-hikikomori-note-header-sidebar";
     let headerSidebarStyle;
     function syncHeaderSidebars(headers, url) {
-      const targets = new Set(), page = core.pageKind(url);
+      const targets = new Set();
       const height = Math.max(0, ...[...headers].map(header => header.getBoundingClientRect().height));
       if (headers.size && Number.isFinite(height) && height > 0 &&
-          (core.isHome(url) || ["following", "tag", "search", "topic", "help"].includes(page?.type))) {
+          (core.isHome(url) || core.hasFavoriteMenu(url))) {
         for (const aside of new Set([...doc.querySelectorAll('aside[class~="w-[11.375rem]"]'), ...navigationSidebars(doc)])) {
           if (hasClasses(aside, ["sticky", "top-3", "max-h-screen", "overflow-y-auto"]) &&
               !aside.closest("article") && !aside.closest(`[${owned}]`)) targets.add(aside);
@@ -1042,7 +1042,7 @@
     function prepareSidebar(url, settings) {
       if (disposed) return;
       const active = (settings?.enabled && core.modeOf(settings) !== "social") &&
-        ["following", "tag", "search", "topic", "help"].includes(core.pageKind(url)?.type);
+        core.hasFavoriteMenu(url);
       for (const root of sidebarRoots) {
         if (!active || !root.isConnected || !isSidebarGrid(root)) {
           root.classList.remove(rootClass); root.classList.remove(followingRootClass); sidebarRoots.delete(root);
@@ -1237,12 +1237,12 @@
     }
     function usesModernArticleCards(url) {
       if (core.isHome(url)) return true;
-      // タグ一覧も同じカードへ移行し、外枠のgrid-rows-subgridを持たなくなった。
-      if (core.pageKind(url)?.type === "tag") return true;
+      const kind = core.pageKind(url)?.type;
+      if (kind === "tag" || kind === "topic" || kind === "ranking") return true;
       try {
         const page = new URL(url);
         if (page.origin !== "https://note.com") return false;
-        return /^\/notes\/viewed\/?$/.test(page.pathname) || /^\/contest\/[^/]+\/?$/.test(page.pathname);
+        return /^\/notes\/viewed\/?$/.test(page.pathname) || /^\/(?:contest|interests)\/[^/]+\/?$/.test(page.pathname);
       } catch { return false; }
     }
     function isPaidMagazineCard(card, settings) {
@@ -1263,14 +1263,16 @@
           metadata?.classList.contains("isolate") && Boolean(metadata.querySelector('a[data-name="avatar"]'));
       });
     }
-    function isPaidCard(card, settings) {
+    function isPaidCard(card, settings, modernCards) {
       if (!card.isConnected || card.closest('article') || card.closest('[id="note-body"]')) return false;
       // 固定記事にも同じ内側構造がある。既知の既存カードはホーム以外でも扱う。
-      if (!card.classList.contains("grid-rows-subgrid") && isHomeArticleCard(card) && !usesModernArticleCards(currentUrl)) return false;
+      const modernCard = isHomeArticleCard(card);
+      if (!card.classList.contains("grid-rows-subgrid") && modernCard && !modernCards) return false;
       if (isPaidMagazineCard(card, settings)) return true;
       return [...card.querySelectorAll('a[href]')].some(link =>
         link.parentElement?.parentElement === card && link.classList.contains("absolute") &&
-        link.classList.contains("inset-0") && link.getAttribute("title") && link.getAttribute("aria-label") && core.isArticle(link.href) &&
+        (link.classList.contains("inset-0") || (modernCards && modernCard && hasClasses(link, ["z-0", "overflow-hidden", "-inset-2"]))) &&
+        link.getAttribute("title") && link.getAttribute("aria-label") && core.isArticle(link.href) &&
         link.parentElement.querySelector("h3") &&
         !isAllowedCard(card, link, settings) &&
         ([...link.parentElement.querySelectorAll("span[class]")].some(isArticlePrice) ||
@@ -1281,12 +1283,16 @@
       const userId = cardCreatorId(card, link);
       return Boolean(userId && isAllowedAuthor(settings, userId));
     }
-    function paidCardContainer(card) {
-      // ホームの横並びでは幅を確保する1件分の枠も隠す。
+    function paidCardContainer(card, modernCards) {
+      // 横並びや画面幅別の表示では、カード1件分の枠も隠す。
       const slot = card.parentElement, list = slot?.parentElement;
-      if (core.isHome(currentUrl) && isHomeArticleCard(card) && slot?.tagName === "DIV" && slot.children.length === 1 &&
-          hasClasses(slot, ["h-auto", "shrink-0", "w-36", "sm:w-48"]) &&
-          hasClasses(list, ["flex", "overflow-x-auto", "overflow-y-hidden"])) return slot;
+      if (modernCards && isHomeArticleCard(card) && slot?.tagName === "DIV" && slot.children.length === 1) {
+        const horizontal = hasClasses(slot, ["h-auto", "shrink-0", "w-36"]) &&
+          hasClasses(list, ["flex", "overflow-x-auto", "overflow-y-hidden"]);
+        const responsive = hasClasses(list, ["sm:grid", "gap-x-4", "gap-y-8"]) &&
+          (hasClasses(slot, ["hidden", "sm:block"]) || hasClasses(slot, ["block", "sm:hidden"]));
+        if (horizontal || responsive) return slot;
+      }
       return articleCardContainer(card);
     }
     const homePaidHidden = "data-hikikomori-note-home-paid-hidden";
@@ -1312,8 +1318,9 @@
       const signature = JSON.stringify([active, url, settings.noteUserId, settings.authorDisplayRules, settings.authorWarning]);
       if (!paidDirty && paidSignature === signature) return;
       paidDirty = false; paidSignature = signature;
+      const modernCards = active && usesModernArticleCards(url);
       for (const [card, container] of paidCards) {
-        if (!active || !isPaidCard(card, settings) || paidCardContainer(card) !== container) {
+        if (!active || !isPaidCard(card, settings, modernCards) || paidCardContainer(card, modernCards) !== container) {
           container.removeAttribute(paidHidden); paidCards.delete(card);
         }
       }
@@ -1324,9 +1331,9 @@
         let card = indicator.parentElement;
         for (let depth = 0; card && depth < 10; depth++, card = card.parentElement) {
           if (!card.classList.contains("grid-rows-subgrid") && !isMagazineCard(card) &&
-              !(usesModernArticleCards(url) && isHomeArticleCard(card))) continue;
-          if (isPaidCard(card, settings)) {
-            const container = paidCardContainer(card);
+              !(modernCards && isHomeArticleCard(card))) continue;
+          if (isPaidCard(card, settings, modernCards)) {
+            const container = paidCardContainer(card, modernCards);
             container.setAttribute(paidHidden, ""); paidCards.set(card, container);
           }
           break;
