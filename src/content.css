@@ -33,6 +33,14 @@ a[data-hikikomori-note-dashboard-hidden] {
 [data-hikikomori-note-home-paid-hidden] div.mb-5:has(> div.px-4[class~="lg:px-0"] > [data-testid="recommended-memberships"]) {
   display: none !important;
 }
+/* 年末年始ポイント還元の記事下バナー。隣に別の案内がある場合は対象カードだけを隠す。 */
+[data-hikikomori-note-article-recommendations-hidden] div.flex.flex-nowrap.overflow-x-auto:not(#note-body, #note-body *, [data-hikikomori-note-owned], [data-hikikomori-note-owned] *):has(> div.relative.flex.items-stretch:only-child > img[src^="https://assets.st-note.com/poc-image/manual/production/20261218_kijishita_"][alt*="ポイント還元"]):has(> div.relative.flex.items-stretch:only-child > a.absolute.inset-0:is([href="https://note.com/info/n/neebf03ffeb68"], [href="/info/n/neebf03ffeb68"])),
+[data-hikikomori-note-article-recommendations-hidden] div.flex.flex-nowrap.overflow-x-auto:not(#note-body, #note-body *, [data-hikikomori-note-owned], [data-hikikomori-note-owned] *) > div.relative.flex.items-stretch:has(> img[src^="https://assets.st-note.com/poc-image/manual/production/20261218_kijishita_"][alt*="ポイント還元"]):has(> a.absolute.inset-0:is([href="https://note.com/info/n/neebf03ffeb68"], [href="/info/n/neebf03ffeb68"])) {
+  display: none !important;
+}
+[data-hikikomori-note-article-recommendations-hidden] aside[aria-label="クリエイターの他の記事"]:has(> h2 + div.grid):not(#note-body *, [data-hikikomori-note-owned], [data-hikikomori-note-owned] *) {
+  display: none !important;
+}
 [data-hikikomori-note-recommendations-hidden] { display: none !important; }
 .hikikomori-note-recommendations-root > div[class~="border-t"][class~="print:hidden"] > div.divide-y.divide-border-default > div.pt-6 {
   display: none !important;

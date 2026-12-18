@@ -1099,6 +1099,43 @@ test('有料記事設定UIは未保存値を維持し、保存成功後に同期
 
 const paidCardHtml='<div class="grid-rows-subgrid"><div class="flex"><a class="absolute inset-0" aria-label="記事" title="記事" href="https://note.com/ai_urawaza_lab/n/n1cefb1215779"></a><div><h3></h3><div><div><span class="text-text-success text-sm"></span></div></div></div></div></div>';
 const paidMarker='data-hikikomori-note-paid-hidden';
+
+test('有料非表示で特集のメンバーシップ一覧を隠し、混在時は該当カードだけを隠す',()=>{
+ const url='https://note.com/topic/kanshasai_2026';
+ const card=(id,href,price='')=>`<div id="${id}"><div><a class="absolute inset-0" href="${href}"></a><h3>カード</h3>${price}</div></div>`;
+ const group=(id,cards)=>`<div id="${id}" class="group/inline-list relative"><div class="flex overflow-x-auto overflow-y-hidden">${cards}</div><button type="button">右へ</button></div>`;
+ const all=group('memberships',card('one','https://note.com/creator/membership/join')+card('two','https://kensuu.com/membership/join','<span id="monthly-price" class="text-text-success"><span></span><span></span></span>'));
+ const mixed=group('mixed',card('member','https://note.com/creator/membership/join')+card('free','https://note.com/creator/n/n123')+card('foreign','https://other.test/membership/join','<span id="single-price" class="text-text-success"></span>'));
+ const body=group('article-carousel',card('body-card','https://note.com/creator/membership/join'));
+ const f=uiFixture(`<main>${all}${mixed}<div id="note-body">${body}</div><div data-hikikomori-note-owned>${group('owned-carousel',card('owned-card','https://note.com/creator/membership/join'))}</div></main>`);
+ const monthly=f.doc.getElementById('monthly-price');
+ monthly.children[0].textContent='¥';monthly.children[1].textContent='500〜';
+ const unit=f.doc.createElement('span');unit.textContent=' / 月';monthly.append(unit);
+ f.doc.getElementById('single-price').textContent='¥500';
+ const hidden=id=>f.doc.getElementById(id).hasAttribute(paidMarker);
+ const settings=f.core.readSettings({...groups(),hidePaidArticles:true,hideArticleRecommendations:false});
+ const expectVisible=()=>{for(const id of ['memberships','member'])assert.equal(hidden(id),false,id);};
+ for(const mode of ['normal','normal-double','social','severe']){
+  f.ui.update({...settings,mode},url);
+  for(const id of ['memberships','member'])assert.equal(hidden(id),true,id);
+  for(const id of ['one','two','mixed','free','foreign','article-carousel','owned-carousel'])assert.equal(hidden(id),false,id);
+ }
+ for(const variant of [{enabled:false},{hidePaidArticles:false}]){
+  f.ui.update({...settings,...variant},url);expectVisible();
+  f.ui.update(settings,url);
+ }
+ for(const target of ['https://note.com/creator','https://note.com/creator/membership','https://note.com/creator/membership/join','https://note.com/search?context=circle&q=AI','https://note.com/notes/purchased']){
+  f.ui.update(settings,target);expectVisible();
+  f.ui.update(settings,url);
+ }
+ const delayed=f.doc.getElementById('memberships').children[0];
+ delayed.append(f.doc.getElementById('free'));
+ f.ui.invalidatePaidCards();
+ f.ui.update(settings,url);
+ assert.equal(hidden('memberships'),false);assert.equal(hidden('one'),true);assert.equal(hidden('two'),true);assert.equal(hidden('free'),false);
+ f.ui.stop();
+ for(const id of ['one','two','member'])assert.equal(hidden(id),false,id);
+});
 function paidFixture(){const f=uiFixture(paidCardHtml);f.doc.querySelector('span').textContent='¥300';return f;}
 
 function discountedZeroFixture(){
@@ -1508,6 +1545,18 @@ test('チップ枠の後挿入・構造変更に追従し、本文や不明な�
  }
 });
 
+test('記事末尾のおすすめ非表示CSSは公開記事で先行適用し、解除・離脱・停止で元に戻す',()=>{
+ const f=uiFixture('<main><article id="note-article"><div id="note-body"></div></article></main>');
+ const settings=f.core.readSettings({...groups(),hideArticleRecommendations:true,hidePaidArticles:false});
+ const url='https://note.com/ruminar/n/n156c073a9676', marker='data-hikikomori-note-article-recommendations-hidden';
+ f.ui.update({...settings,hideArticleRecommendations:false,hidePaidArticles:true},url);assert.equal(f.doc.root.hasAttribute(marker),false);
+ f.ui.update(settings,url);assert.equal(f.doc.root.hasAttribute(marker),true);
+ f.ui.update({...settings,hideArticleRecommendations:false},url);assert.equal(f.doc.root.hasAttribute(marker),false);
+ f.ui.update(settings,url);f.ui.update({...settings,enabled:false},url);assert.equal(f.doc.root.hasAttribute(marker),false);
+ f.ui.update(settings,url);f.ui.update(settings,'https://note.com/search');assert.equal(f.doc.root.hasAttribute(marker),false);
+ f.ui.update(settings,'https://example.com/ruminar/n/n156c073a9676');assert.equal(f.doc.root.hasAttribute(marker),false);
+ f.ui.update(settings,url);f.ui.stop();assert.equal(f.doc.root.hasAttribute(marker),false);
+});
 test('おすすめが未挿入でも記事の親へ先行クラスを付け、OFF・離脱・親の差し替え・停止で除去',()=>{
  const f=uiFixture('<div id="article-root"><article id="note-article"><div id="note-body"></div></article></div>');
  const settings=f.core.readSettings({...groups(),hideArticleRecommendations:true}),url='https://note.com/ruminar/n/n123',root=f.doc.getElementById('article-root'),marker='hikikomori-note-recommendations-root';

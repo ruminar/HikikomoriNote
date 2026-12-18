@@ -1308,6 +1308,41 @@
         homePaidRoot = root;
       }
     }
+    function isMembershipRecommendationLink(link) {
+      try {
+        const url = new URL(link.href);
+        if (core.membershipPage(url.href)) return true;
+        if (url.protocol !== "https:" || !/^\/membership\/join\/?$/.test(url.pathname)) return false;
+        return [...link.parentElement.querySelectorAll('span[class~="text-text-success"]')].some(price => {
+          const monthly = /^(.+?)\s*\/\s*月\s*$/.exec(price.textContent);
+          return monthly && isPaidAmount(monthly[1]);
+        });
+      } catch { return false; }
+    }
+    const membershipRecommendations = new Set();
+    function syncPaidMembershipRecommendations(active) {
+      const current = new Set();
+      if (active) {
+        for (const carousel of doc.querySelectorAll('div[class~="group/inline-list"]')) {
+          if (carousel.closest('[id="note-body"]') || carousel.closest(`[${owned}]`)) continue;
+          const track = [...carousel.children].find(child =>
+            child.tagName === "DIV" && hasClasses(child, ["flex", "overflow-x-auto", "overflow-y-hidden"]));
+          if (!track) continue;
+          const cards = [...track.children];
+          const memberships = cards.filter(card => [...card.querySelectorAll("a[href]")].some(link =>
+            link.parentElement?.parentElement === card && hasClasses(link, ["absolute", "inset-0"]) &&
+            link.parentElement.querySelector("h3") && isMembershipRecommendationLink(link)));
+          if (!memberships.length) continue;
+          for (const target of memberships.length === cards.length ? [carousel] : memberships) {
+            if (!target.hasAttribute(paidHidden)) target.setAttribute(paidHidden, "");
+            current.add(target);
+          }
+        }
+      }
+      for (const target of membershipRecommendations) if (!current.has(target)) target.removeAttribute(paidHidden);
+      membershipRecommendations.clear();
+      for (const target of current) membershipRecommendations.add(target);
+    }
     function syncPaidCards(settings, url) {
       let active = false;
       try {
@@ -1318,6 +1353,9 @@
       const signature = JSON.stringify([active, url, settings.noteUserId, settings.authorDisplayRules, settings.authorWarning]);
       if (!paidDirty && paidSignature === signature) return;
       paidDirty = false; paidSignature = signature;
+      const page = core.pageKind(url);
+      syncPaidMembershipRecommendations(active && page?.type !== "profile" &&
+        !(page?.type === "search" && new URL(url).searchParams.get("context") === "circle"));
       const modernCards = active && usesModernArticleCards(url);
       for (const [card, container] of paidCards) {
         if (!active || !isPaidCard(card, settings, modernCards) || paidCardContainer(card, modernCards) !== container) {
@@ -1973,7 +2011,13 @@
       magazinePromotions.clear();
       for (const target of targets) { if (!target.hasAttribute(magazinePromotionHidden)) target.setAttribute(magazinePromotionHidden, ""); magazinePromotions.add(target); }
     }
+    const articleRecommendationsHidden = "data-hikikomori-note-article-recommendations-hidden";
     function syncRecommendations(active) {
+      const documentRoot = doc.documentElement || doc.root;
+      if (documentRoot && documentRoot.hasAttribute(articleRecommendationsHidden) !== active) {
+        if (active) documentRoot.setAttribute(articleRecommendationsHidden, "");
+        else documentRoot.removeAttribute(articleRecommendationsHidden);
+      }
       const article = doc.querySelector('article[id="note-article"]');
       const root = article?.parentElement;
       const nextRoot = active && root?.tagName === "DIV" && !root.closest("article") && !root.closest('[id="note-body"]') ? root : null;
@@ -2530,6 +2574,7 @@
         tips.clear();
         for (const container of paidCards.values()) container.removeAttribute(paidHidden);
         paidCards.clear();
+        syncPaidMembershipRecommendations(false);
         homePaidRoot?.removeAttribute(homePaidHidden); homePaidRoot = undefined;
         for (const target of profilePromotions) target.removeAttribute(profilePromotionHidden);
         profilePromotions.clear();
