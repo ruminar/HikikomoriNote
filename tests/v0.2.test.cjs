@@ -1545,6 +1545,33 @@ test('チップ枠の後挿入・構造変更に追従し、本文や不明な�
  }
 });
 
+test('有料部分の吹き出し型チップ欄を遅延表示時も隠し、設定解除で戻す',()=>{
+ const url='https://note.com/sample_author/n/n123',marker='data-hikikomori-note-tip-hidden';
+ const html='<article id="note-article"><div id="note-body"><div id="tip-box" class="mb-4 empty:hidden sm:mb-8 print:hidden"><div><div><div id="tip-banner" class="relative flex items-center justify-between gap-2 bg-background-secondary p-3"><p></p><div><div><button type="button" data-name="Button"><span id="tip-label"></span></button></div></div><span class="absolute top-full left-8 border-8 border-transparent border-t-background-secondary"></span></div></div></div></div></div></article>';
+ const f=uiFixture(html),outer=f.doc.getElementById('tip-box'),banner=f.doc.getElementById('tip-banner'),label=f.doc.getElementById('tip-label'),body=f.doc.getElementById('note-body');
+ const settings=f.core.readSettings({...groups(),hidePaidArticles:true,hideArticleRecommendations:false});
+ const marked=element=>element.hasAttribute(marker);
+ label.textContent='チップで応援';outer.remove();
+ f.ui.update(settings,url);assert.equal(marked(outer),false);
+ body.append(outer);f.ui.invalidatePaidCards();f.ui.update(settings,url);
+ assert.equal(marked(outer),true);assert.equal(marked(body),false);
+ assert.equal(marked(banner),false);
+ for(const patch of [{hidePaidArticles:false},{enabled:false}]){
+  f.ui.update({...settings,...patch},url);assert.equal(marked(outer),false);
+  f.ui.update(settings,url);assert.equal(marked(outer),true);
+ }
+ label.textContent='別の操作';f.ui.invalidatePaidCards();f.ui.update(settings,url);assert.equal(marked(outer),false);
+ label.textContent='チップで応援';outer.setAttribute('data-hikikomori-note-owned','');
+ f.ui.invalidatePaidCards();f.ui.update(settings,url);assert.equal(marked(outer),false);
+ outer.removeAttribute('data-hikikomori-note-owned');
+ const neighbor=f.doc.createElement('p');outer.append(neighbor);
+ f.ui.invalidatePaidCards();f.ui.update(settings,url);
+ assert.equal(marked(outer),false);assert.equal(marked(banner),true);assert.equal(marked(neighbor),false);
+ f.ui.update(settings,'https://note.com/search');assert.equal(marked(banner),false);
+ f.ui.update(settings,url);assert.equal(marked(banner),true);
+ f.ui.stop();assert.equal(marked(banner),false);
+});
+
 test('記事末尾のおすすめ非表示CSSは公開記事で先行適用し、解除・離脱・停止で元に戻す',()=>{
  const f=uiFixture('<main><article id="note-article"><div id="note-body"></div></article></main>');
  const settings=f.core.readSettings({...groups(),hideArticleRecommendations:true,hidePaidArticles:false});

@@ -2041,7 +2041,22 @@
     }
     const tips = new Map();
     let tipsDirty = true, tipsSignature;
+    function compactTipContainer(outer) {
+      if (!outer.isConnected || outer.closest(`[${owned}]`) ||
+          !hasClasses(outer, ["mb-4", "empty:hidden", "sm:mb-8", "print:hidden"])) return null;
+      const group = outer.children[0], content = group?.children[0], banner = content?.children[0];
+      if (banner?.tagName !== "DIV" || !hasClasses(banner, ["relative", "flex", "justify-between", "bg-background-secondary", "p-3"]) ||
+          banner.children.length !== 3) return null;
+      const [message, actions, pointer] = banner.children;
+      const buttonGroup = actions.children[0], button = buttonGroup?.children[0];
+      if (message.tagName !== "P" || pointer.tagName !== "SPAN" || !hasClasses(pointer, ["absolute", "top-full", "border-t-background-secondary"]) ||
+          actions.tagName !== "DIV" || actions.children.length !== 1 || buttonGroup?.tagName !== "DIV" || buttonGroup.children.length !== 1 ||
+          button?.tagName !== "BUTTON" || button.getAttribute("data-name") !== "Button" ||
+          button.getAttribute("type") !== "button" || button.textContent.trim() !== "チップで応援") return null;
+      return [outer, group, content].every(element => element.children.length === 1) ? outer : banner;
+    }
     function tipContainer(section) {
+      if (section.tagName === "DIV") return compactTipContainer(section);
       if (!section.isConnected || section.closest('[id="note-body"]') ||
           section.tagName !== "SECTION" || !section.classList.contains("bg-surface-quaternary") ||
           !section.classList.contains("flex-col")) return null;
@@ -2066,10 +2081,10 @@
         if (!active || tipContainer(section) !== container) { container.removeAttribute(tipHidden); tips.delete(section); }
       }
       if (!active) return;
-      for (const heading of doc.querySelectorAll("h2")) {
-        if (heading.textContent.trim() !== "いいなと思ったら応援しよう！") continue;
-        const section = heading.parentElement, container = tipContainer(section);
-        if (container && !tips.has(section)) { container.setAttribute(tipHidden, ""); tips.set(section, container); }
+      for (const candidate of doc.querySelectorAll('section[class~="bg-surface-quaternary"], div[class~="empty:hidden"]')) {
+        if (tips.has(candidate)) continue;
+        const container = tipContainer(candidate);
+        if (container) { container.setAttribute(tipHidden, ""); tips.set(candidate, container); }
       }
     }
     function restore() {
