@@ -132,6 +132,39 @@ test('ラベルや罫線がない公式の単品購入欄は、同じ欄に表�
   assert.equal(Boolean(f.doc.querySelector('dialog')),variant==='paid',variant);
  }
 });
+test('ポイント還元付きの購入ボタンは同じ料金枠の可視の円価格と合わせて検出する',()=>{
+ const variants=['paid','pointsAmount','free','hiddenButton','hiddenLabel','hiddenPrice','separateOffer','priceInButton','otherBadge','plainWithoutMarker','late'];
+ for(const variant of variants){
+  const f=ui(articleHtml,{hidePaidArticles:true});fillArticle(f);
+  const offer=f.doc.getElementById('offer'), price=f.doc.getElementById('price'), button=f.doc.getElementById('buy');
+  offer.className='flex flex-col items-center gap-2 text-center sm:px-16';
+  button.removeAttribute('data-name');button.textContent='';
+  const label=f.doc.createElement('span'), badge=f.doc.createElement('span');
+  label.textContent='購入手続きへ';badge.textContent='5%ポイント還元中';
+  button.append(label,badge);
+  if(variant==='pointsAmount'){
+   const rate=f.doc.createElement('span'),percent=f.doc.createElement('span'),description=f.doc.createElement('span'),points=f.doc.createElement('span');
+   percent.textContent='5%';description.textContent='ポイント還元中';points.textContent='49pt';
+   rate.append(percent,description);badge.replaceChildren(rate,points);
+  }
+  if(variant==='free')price.textContent='¥0';
+  if(variant==='hiddenButton')button.hidden=true;
+  if(variant==='hiddenLabel')label.hidden=true;
+  if(variant==='hiddenPrice')price.hidden=true;
+  if(variant==='separateOffer'){
+   const nestedOffer=f.doc.createElement('section');nestedOffer.append(price);offer.append(nestedOffer);
+  }
+  if(variant==='priceInButton')button.append(price);
+  if(variant==='otherBadge')badge.textContent='お知らせ';
+  if(variant==='plainWithoutMarker')badge.remove();
+  if(variant==='late'){
+   button.remove();f.update();assert.equal(f.doc.querySelector('dialog'),null);
+   offer.append(button);f.control.invalidatePaidCards();
+  }
+  f.update();assert.equal(Boolean(f.doc.querySelector('dialog')),['paid','pointsAmount','late'].includes(variant),variant);
+ }
+});
+
 test('公式の割引購入欄は購入ボタン内の表示中の正の円価格を検出する',()=>{
  const variants=[
   ['拡散で応援して購入：¥13,000',true],

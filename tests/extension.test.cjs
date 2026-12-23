@@ -10,7 +10,7 @@ const settingsData = require("./helpers/settings.cjs");
 const plain = value => JSON.parse(JSON.stringify(value));
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function context(extra = {}) {
-  const c = vm.createContext({ URL, queueMicrotask, console: { warn() {} }, ...extra });
+  const c = vm.createContext({ URL, URLSearchParams, queueMicrotask, console: { warn() {} }, ...extra });
   for (const file of ["src/common.js", "src/routing.js"]) vm.runInContext(source(file), c);
   return c;
 }
@@ -196,6 +196,35 @@ function contentFixture(stored, options = {}) {
     addAnchor, mutate: () => { if (!disconnected) mutation?.(); },
     tick: () => tick?.(), changed: value => subscriber?.(value) };
 }
+test("有料記事専用検索は初回・リンク・SPAで案内へ置き換え、通常検索は結果判定後に停止できる", async () => {
+  const url = "https://note.com/search?context=note_for_sale&q=%E6%A1%90%E7%94%9F%E7%AB%B6%E8%89%87&sort=hot";
+  const stored = { enabled: true, hidePaidArticles: true };
+  const updates = [];
+  const f = contentFixture(stored, { url, ui: { create: () => ({ update: (...args) => updates.push(args) }) } });
+  await flush(); f.tick();
+  assert.deepEqual(updates, []);
+  const notice = "chrome-extension://test/author-search.html#search=paid-only&q=%E6%A1%90%E7%94%9F%E7%AB%B6%E8%89%87&sort=hot";
+  assert.deepEqual(f.moves, [["replace", notice]]);
+  for (const variant of [{ enabled: false }, { hidePaidArticles: false }]) {
+    const off = contentFixture({ ...stored, ...variant }, { url });
+    await flush(); assert.deepEqual(off.moves, []);
+  }
+  const fromAnotherPage = contentFixture(stored);
+  await flush(); assert.equal(fromAnotherPage.click(url).stopped, true);
+  let canceled = false;
+  fromAnotherPage.navigationEvents.get("navigate")({ cancelable: true, destination: { url }, preventDefault() { canceled = true; } });
+  assert.equal(canceled, true);
+  assert.deepEqual(fromAnotherPage.moves, [["assign", notice], ["assign", notice]]);
+  const normalUrl = url.replace("note_for_sale", "note");
+  const standard = contentFixture(stored, { url: normalUrl, ui: { create: (_doc, _win, actions) => ({
+    update(_settings, current) {
+      assert.equal(actions.stopPaidSearch(url), false);
+      assert.equal(actions.stopPaidSearch(current), true);
+    }
+  }) } });
+  await flush(); standard.tick();
+  assert.deepEqual(standard.moves, [["replace", notice.replace("paid-only", "all-hidden")]]);
+});
 test("非表示作者の指名記事検索は結果一覧の処理前に専用画面へ置き換える", async () => {
   const stored = { enabled: true, noteUserId: "myself", authorDisplayRevision: 1, authorDisplayRules: [{ userId: "hidden_id", displayName: "作者", action: "hide" }] };
   const url = "https://note.com/search?q=from%3A%40hidden_id+&context=note&mode=search&sort=new";
@@ -452,7 +481,7 @@ test("アダプターは自拡張のhome.htmlだけを設定メッセージ送�
 });
 test("Manifest・専用HTMLの参照、権限と公開範囲が一致し、ホーム全体を隠さない", () => {
   const m = JSON.parse(source("manifest.json"));
-  assert.equal(m.manifest_version, 3); assert.equal(m.version, "0.4.3");
+  assert.equal(m.manifest_version, 3); assert.equal(m.version, "0.4.4");
   assert.deepEqual(m.permissions, ["storage", "declarativeNetRequestWithHostAccess"]);
   assert.deepEqual(m.host_permissions, ["https://note.com/*"]);
   assert.deepEqual(m.web_accessible_resources, [{ resources: ["home.html", "author-search.html"], matches: ["https://note.com/*"] }]);

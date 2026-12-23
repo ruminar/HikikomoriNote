@@ -1100,6 +1100,45 @@ test('有料記事設定UIは未保存値を維持し、保存成功後に同期
 const paidCardHtml='<div class="grid-rows-subgrid"><div class="flex"><a class="absolute inset-0" aria-label="記事" title="記事" href="https://note.com/ai_urawaza_lab/n/n1cefb1215779"></a><div><h3></h3><div><div><span class="text-text-success text-sm"></span></div></div></div></div></div>';
 const paidMarker='data-hikikomori-note-paid-hidden';
 
+test('通常検索の全結果が有料ならカードを折り畳む前に検索を中止する',()=>{
+ const row='<div><div class="mb-0 w-full min-w-0 border-b-0 pb-0"><div class="contents">'+paidCardHtml+'</div></div></div>';
+ const html='<main id="main-content"><div id="tab-host"><a id="search-article-tab" data-id="NavigationItem" aria-current="page" href="/search?context=note&q=sample"></a></div><div><div aria-label="検索結果の並び順"><button id="search-active-sort" data-key="hot" aria-pressed="true"></button></div></div><div id="search-article-grid" class="grid grid-cols-1">'+row+row+
+  '<div class="col-span-full"><div data-testid="infinite-scroll-trigger"></div></div></div></main>';
+ const url='https://note.com/search?context=note&q=sample&sort=hot';
+ for(const variant of ['paid','late','mixed','allowed','unknown','disabled','other-tab','old-query','old-sort']){
+  const calls=[];
+  const f=uiFixture(html,{stopPaidSearch:requested=>{calls.push(requested);return true;}});
+  const grid=f.doc.getElementById('search-article-grid'), slots=grid.children.slice(0,2);
+  for(const slot of slots)slot.querySelector('span').textContent='¥200';
+  const paidSlots=slots;
+  if(variant==='mixed')paidSlots[1].querySelector('span').remove();
+  if(variant==='unknown')grid.append(f.doc.createElement('aside'));
+  if(variant==='old-query')f.doc.getElementById('search-article-tab').href='/search?context=note&q=old';
+  if(variant==='old-sort')f.doc.getElementById('search-active-sort').setAttribute('data-key','new');
+  const settings=f.core.readSettings({...groups(),noteUserId:'me',hidePaidArticles:variant!=='disabled'});
+  if(variant==='allowed')settings.authorDisplayRules=[{userId:'ai_urawaza_lab',displayName:'作者',action:'allow'}];
+  if(variant==='allowed')for(const slot of paidSlots){
+   const author=f.doc.createElement('a');author.setAttribute('data-name','avatar');author.href='https://note.com/ai_urawaza_lab';
+   slot.querySelector('h3').parentElement.append(author);
+  }
+  if(variant==='late'){
+   for(const slot of paidSlots)slot.remove();
+   f.ui.update(settings,url);assert.deepEqual(calls,[]);
+   grid.prepend(paidSlots[0]);grid.prepend(paidSlots[1]);f.ui.invalidatePaidCards();
+  }
+  const target=variant==='other-tab'?url.replace('context=note','context=magazine'):url;
+  f.ui.update(settings,target);f.ui.update(settings,target);
+  if(variant==='paid'||variant==='late'){
+   assert.deepEqual(calls,[url]);
+   assert.equal(f.doc.querySelector('['+paidMarker+']'),null);
+  }else{
+   assert.deepEqual(calls,[],variant);
+   if(variant==='mixed')assert.equal(paidSlots[0].hasAttribute(paidMarker),true);
+   if(variant==='mixed')assert.equal(paidSlots[1].hasAttribute(paidMarker),false);
+  }
+ }
+});
+
 test('有料非表示で特集のメンバーシップ一覧を隠し、混在時は該当カードだけを隠す',()=>{
  const url='https://note.com/topic/kanshasai_2026';
  const card=(id,href,price='')=>`<div id="${id}"><div><a class="absolute inset-0" href="${href}"></a><h3>カード</h3>${price}</div></div>`;
@@ -1572,6 +1611,23 @@ test('有料部分の吹き出し型チップ欄を遅延表示時も隠し、�
  f.ui.stop();assert.equal(marked(banner),false);
 });
 
+test('コメント欄がない記事では前後リンクの後、前後リンクもなければピックアップ欄から隠す',()=>{
+ const url='https://note.com/info/n/n17b468a26b73',marker='data-hikikomori-note-article-tail-boundary';
+ const f=uiFixture('<main><div><article id="note-article"><div id="note-body"></div></article><div class="border-t print:hidden"><div class="divide-y divide-border-default" id="tail"><section id="pickup"><h2></h2></section><div id="banner"></div></div></div></div></main>');
+ const tail=f.doc.getElementById('tail'),pickup=f.doc.getElementById('pickup'),banner=f.doc.getElementById('banner');
+ pickup.querySelector('h2').textContent='ピックアップされています';
+ const settings=f.core.readSettings({...groups(),hideArticleRecommendations:true});
+ f.ui.update(settings,url);assert.equal(pickup.getAttribute(marker),'start');assert.equal(banner.hasAttribute(marker),false);
+ const fragment=documentFromHtml('<section id="adjacent"><div class="flex"><div class="relative flex basis-1/2"><a class="absolute inset-0" target="_self" href="https://note.com/info/n/n123"></a><p></p></div></div></section>');
+ const adjacent=fragment.getElementById('adjacent');adjacent.querySelector('p').textContent='次の記事';tail.prepend(adjacent);
+ f.ui.update(settings,url);assert.equal(adjacent.getAttribute(marker),'after');assert.equal(pickup.hasAttribute(marker),false);
+ const comment=f.doc.createElement('section');comment.setAttribute('aria-labelledby','comment');adjacent.after(comment);
+ f.ui.update(settings,url);assert.equal(adjacent.hasAttribute(marker),false);
+ comment.remove();f.ui.update(settings,url);assert.equal(adjacent.getAttribute(marker),'after');
+ f.ui.update({...settings,hideArticleRecommendations:false},url);assert.equal(adjacent.hasAttribute(marker),false);
+ f.ui.update(settings,url);f.ui.update(settings,'https://note.com/search');assert.equal(adjacent.hasAttribute(marker),false);
+ f.ui.update(settings,url);f.ui.stop();assert.equal(adjacent.hasAttribute(marker),false);
+});
 test('記事末尾のおすすめ非表示CSSは公開記事で先行適用し、解除・離脱・停止で元に戻す',()=>{
  const f=uiFixture('<main><article id="note-article"><div id="note-body"></div></article></main>');
  const settings=f.core.readSettings({...groups(),hideArticleRecommendations:true,hidePaidArticles:false});
@@ -2714,10 +2770,11 @@ test('タグの新構造の300円カードを全モード・tagとhashtagで隠�
   f.ui.update(settings,'https://note.com/notes/purchased');assert.equal(card.hasAttribute(paidMarker),false);f.ui.update(settings,url);f.ui.stop();assert.equal(card.hasAttribute(paidMarker),false);
  }
 });
-test('ランキングと特集ページの有料記事は既存のカード判定で隠す',()=>{
+test('ランキング・特集・注目の記事では既存のカード判定で有料記事を隠す',()=>{
  const layouts = [
   ['https://note.com/topic/challenge', ['grid-cell', 'sm:w-48']],
   ['https://note.com/topic/career', ['grid-cell', 'sm:w-48', 'sm:w-64', 'sm:w-80']],
+  ['https://note.com/recommend', ['sm:w-48']],
   ['https://note.com/ranking/AI基盤モデル/2026/年間', ['grid-cell', 'sm:w-48']],
   ['https://note.com/ranking/買ってよかったもの/くらしのアイテム/2026/年間/?tab=brands', ['grid-cell', 'sm:w-48']]
  ];

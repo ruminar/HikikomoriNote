@@ -9,7 +9,7 @@ const source = name => fs.readFileSync(path.join(__dirname, "..", name), "utf8")
 const hidden = { userId: "hidden_id", displayName: "非表示の作者", action: "hide" };
 
 function fixture(extra = {}) {
-  const c = vm.createContext({ URL, ...extra });
+  const c = vm.createContext({ URL, URLSearchParams, ...extra });
   vm.runInContext(source("src/common.js"), c);
   const name = c.HikikomoriNote ? "HikikomoriNote" : "OshaberiNote";
   return { c, name, core: c[name] };
@@ -35,11 +35,11 @@ test("非表示の作者を単独で指定した記事検索のみ停止する",
   }
 });
 
-async function pageFixture(patch = {}) {
+async function pageFixture(patch = {}, hash = "#hidden_id") {
   const document = documentFromHtml(source("author-search.html"));
   document.documentElement = document.querySelector("html");
   const moves = [];
-  const { c, name, core } = fixture({ document, location: { hash: "#hidden_id", assign: url => moves.push(url) },
+  const { c, name, core } = fixture({ document, location: { hash, assign: url => moves.push(url), replace: url => moves.push(url) },
     history: { length: 2 }, navigation: { canGoBack: false } });
   const home = "chrome-extension://test/home.html";
   let settings = { ...core.defaultSettings(), noteUserId: "myself", authorDisplayRules: [hidden], ...patch };
@@ -51,6 +51,22 @@ async function pageFixture(patch = {}) {
   return { core, home, moves, node, submit, change: patch => { settings = { ...settings, ...patch }; } };
 }
 
+test("有料検索の案内で手動再検索する場合だけ、検索語と並び順をすべての記事へ引き継ぐ", async () => {
+  for (const reason of ["paid-only", "all-hidden"]) {
+    const query = "#桐生競艇 + & ";
+    const hash = "#" + new URLSearchParams({ search: reason, q: query, sort: "hot", mode: "search", next: "https://example.com" });
+    const { moves, node } = await pageFixture({}, hash);
+    assert.equal(node("form").hidden, true);
+    assert.equal(node("settings").hidden, true);
+    assert.equal(node("all-articles").hidden, false);
+    assert.match(node("notice").textContent, reason === "paid-only" ? /有料記事に絞った検索/ : /追加読み込み/);
+    assert.deepEqual(moves, []);
+    node("all-articles").onclick();
+    const [url] = moves.map(value => new URL(value));
+    assert.equal(url.origin + url.pathname, "https://note.com/search");
+    assert.deepEqual(Object.fromEntries(url.searchParams), { context: "note", q: query, sort: "hot", mode: "search" });
+  }
+});
 test("案内に作者名を表示し、有効な別の作者検索だけ送信する", async () => {
   const { core, moves, node, submit, change } = await pageFixture();
   assert.match(node("notice").textContent, /非表示の作者（@hidden_id）/);

@@ -1242,7 +1242,7 @@
       try {
         const page = new URL(url);
         if (page.origin !== "https://note.com") return false;
-        return /^\/notes\/viewed\/?$/.test(page.pathname) || /^\/(?:contest|interests)\/[^/]+\/?$/.test(page.pathname);
+        return /^\/(?:notes\/viewed|recommend)\/?$/.test(page.pathname) || /^\/(?:contest|interests)\/[^/]+\/?$/.test(page.pathname);
       } catch { return false; }
     }
     function isPaidMagazineCard(card, settings) {
@@ -1343,6 +1343,30 @@
       membershipRecommendations.clear();
       for (const target of current) membershipRecommendations.add(target);
     }
+    function allSearchResultsArePaid(targets, url) {
+      if (!targets.size) return false;
+      const main = doc.querySelector('main[id="main-content"]');
+      if (!main) return false;
+      const current = new URL(url).searchParams;
+      const currentQuery = (current.get("q") || "").trim();
+      const currentTab = [...main.querySelectorAll('a[data-id="NavigationItem"]')].some(link =>
+        link.getAttribute("aria-current") === "page" && core.articleSearchContext(link.href) === "note" &&
+        (new URL(link.href).searchParams.get("q") || "").trim() === currentQuery);
+      if (!currentTab) return false;
+      const expectedSort = current.get("sort");
+      for (const grid of main.querySelectorAll('div[class~="grid-cols-1"]')) {
+        if (!grid.classList.contains("grid") || grid.closest("article") || grid.closest(`[${owned}]`)) continue;
+        const siblings = [...grid.parentElement.children];
+        const sortRow = siblings[siblings.indexOf(grid) - 1];
+        const sort = sortRow?.querySelector('[aria-label="検索結果の並び順"]');
+        if (!sort || (expectedSort && ![...sort.querySelectorAll('button[aria-pressed="true"]')]
+            .some(button => button.getAttribute("data-key") === expectedSort))) continue;
+        const slots = [...grid.children].filter(slot => !(slot.classList.contains("col-span-full") &&
+          slot.children.length === 1 && slot.children[0].getAttribute("data-testid") === "infinite-scroll-trigger"));
+        if (slots.length && slots.every(slot => targets.has(slot))) return true;
+      }
+      return false;
+    }
     function syncPaidCards(settings, url) {
       let active = false;
       try {
@@ -1356,27 +1380,33 @@
       const page = core.pageKind(url);
       syncPaidMembershipRecommendations(active && page?.type !== "profile" &&
         !(page?.type === "search" && new URL(url).searchParams.get("context") === "circle"));
-      const modernCards = active && usesModernArticleCards(url);
+      const next = new Map();
+      if (active) {
+        const modernCards = usesModernArticleCards(url);
+        const prices = [...doc.querySelectorAll("span[class]")].filter(isArticlePrice);
+        const locks = [...doc.querySelectorAll("path[d]")].filter(isMembershipLock);
+        for (const indicator of [...prices, ...locks]) {
+          let card = indicator.parentElement;
+          for (let depth = 0; card && depth < 10; depth++, card = card.parentElement) {
+            if (!card.classList.contains("grid-rows-subgrid") && !isMagazineCard(card) &&
+                !(modernCards && isHomeArticleCard(card))) continue;
+            if (!next.has(card) && isPaidCard(card, settings, modernCards)) next.set(card, paidCardContainer(card, modernCards));
+            break;
+          }
+        }
+        if (actions.stopPaidSearch && core.articleSearchContext(url) === "note" &&
+            allSearchResultsArePaid(new Set(next.values()), url) && actions.stopPaidSearch(url)) return true;
+      }
       for (const [card, container] of paidCards) {
-        if (!active || !isPaidCard(card, settings, modernCards) || paidCardContainer(card, modernCards) !== container) {
+        if (next.get(card) !== container) {
           container.removeAttribute(paidHidden); paidCards.delete(card);
         }
       }
-      if (!active) return;
-      const prices = [...doc.querySelectorAll("span[class]")].filter(isArticlePrice);
-      const locks = [...doc.querySelectorAll("path[d]")].filter(isMembershipLock);
-      for (const indicator of [...prices, ...locks]) {
-        let card = indicator.parentElement;
-        for (let depth = 0; card && depth < 10; depth++, card = card.parentElement) {
-          if (!card.classList.contains("grid-rows-subgrid") && !isMagazineCard(card) &&
-              !(modernCards && isHomeArticleCard(card))) continue;
-          if (isPaidCard(card, settings, modernCards)) {
-            const container = paidCardContainer(card, modernCards);
-            container.setAttribute(paidHidden, ""); paidCards.set(card, container);
-          }
-          break;
-        }
+      for (const [card, container] of next) {
+        if (!container.hasAttribute(paidHidden)) container.setAttribute(paidHidden, "");
+        paidCards.set(card, container);
       }
+      return false;
     }
     function clearArticleAuthor() {
       articleAuthor?.remove(); articleAuthor = undefined; authorSignature = undefined;
@@ -2012,6 +2042,32 @@
       for (const target of targets) { if (!target.hasAttribute(magazinePromotionHidden)) target.setAttribute(magazinePromotionHidden, ""); magazinePromotions.add(target); }
     }
     const articleRecommendationsHidden = "data-hikikomori-note-article-recommendations-hidden";
+    const articleTailBoundary = "data-hikikomori-note-article-tail-boundary";
+    let articleTailStart;
+    function syncArticleTail(root) {
+      let start, mode;
+      if (root && ![...root.querySelectorAll('section[aria-labelledby="comment"]')].some(section =>
+        !section.closest('[id="note-body"]') && !section.closest(`[${owned}]`))) {
+        for (const footer of root.children) {
+          if (footer.tagName !== "DIV" || !hasClasses(footer, ["border-t", "print:hidden"]) || footer.hasAttribute(owned)) continue;
+          const group = [...footer.children].find(node => hasClasses(node, ["divide-y", "divide-border-default"]));
+          if (!group || group.hasAttribute(owned)) continue;
+          const sections = [...group.children].filter(node => node.tagName === "SECTION" && !node.hasAttribute(owned));
+          const navigation = sections.findLast(section => [...section.querySelectorAll('div[class~="basis-1/2"]')].some(card =>
+            card.parentElement?.parentElement === section && hasClasses(card, ["relative", "flex"]) &&
+            card.parentElement.classList.contains("flex") &&
+            [...card.children].some(link => link.tagName === "A" && link.getAttribute("target") === "_self" &&
+              hasClasses(link, ["absolute", "inset-0"]) && core.isArticle(link.href)) &&
+            [...card.querySelectorAll("p")].some(label => ["前の記事", "次の記事"].includes(label.textContent.trim()))));
+          start = navigation || sections.find(section => section.children[0]?.tagName === "H2" &&
+            section.children[0].textContent.trim() === "ピックアップされています");
+          if (start) { mode = navigation ? "after" : "start"; break; }
+        }
+      }
+      if (articleTailStart !== start) articleTailStart?.removeAttribute(articleTailBoundary);
+      if (start && start.getAttribute(articleTailBoundary) !== mode) start.setAttribute(articleTailBoundary, mode);
+      articleTailStart = start;
+    }
     function syncRecommendations(active) {
       const documentRoot = doc.documentElement || doc.root;
       if (documentRoot && documentRoot.hasAttribute(articleRecommendationsHidden) !== active) {
@@ -2025,6 +2081,7 @@
         if (previous !== nextRoot || !previous.isConnected) { previous.classList.remove(recommendationRoot); recommendationRoots.delete(previous); }
       }
       if (nextRoot && !recommendationRoots.has(nextRoot)) { nextRoot.classList.add(recommendationRoot); recommendationRoots.add(nextRoot); }
+      syncArticleTail(nextRoot);
       for (const element of recommendations) {
         if (!active || !element.isConnected || !isRecommendations(element)) {
           element.removeAttribute(recommendationsHidden); recommendations.delete(element);
@@ -2356,7 +2413,7 @@
       syncMagazinePromotions(settings, url);
       syncHomeBanners(settings, url);
       syncTips(settings, url);
-      syncPaidCards(settings, url);
+      if (syncPaidCards(settings, url)) return;
       syncHomePaidRecommendations(settings, url);
       syncProfilePromotions(settings, url);
       if (core.isArticle(url) || core.isPreviewArticle(url)) { restore(); pruneProfileLayout(); return; }
@@ -2665,16 +2722,25 @@
       const yenPrice = /^¥\s*[1-9]\d*(?:,\d{3})*\s*$/;
       for (const block of root.querySelectorAll("section")) {
         if (!visible(block)) continue;
-        const buttons = [...block.querySelectorAll('button[data-name="Button"]')].filter(b => b.getAttribute("type") === "button" && visible(b));
-        const purchase = buttons.some(b => b.textContent.trim() === "購入手続きへ");
-        if (purchase && [...block.querySelectorAll("span")].some(n => yenPrice.test(n.textContent.trim()) && visible(n))) return author;
-        const pricedPurchase = buttons.some(button => [...button.querySelectorAll("span")].some(label => {
+        const buttons = [...block.querySelectorAll('button[type="button"]')].filter(visible);
+        const officialButtons = buttons.filter(button => button.getAttribute("data-name") === "Button");
+        const purchase = officialButtons.some(button => button.textContent.trim() === "購入手続きへ");
+        const campaignPurchase = buttons.some(button => {
+          if (button.closest("section") !== block) return false;
+          const labels = [...button.querySelectorAll("span")].filter(visible)
+            .map(label => label.textContent.trim());
+          return labels.includes("購入手続きへ") && labels.some(label => /^\d+(?:\.\d+)?\s*%\s*ポイント還元中$/.test(label));
+        });
+        if ((purchase || campaignPurchase) && [...block.querySelectorAll("span")].some(price =>
+          yenPrice.test(price.textContent.trim()) && visible(price) &&
+          (purchase || (price.closest("section") === block && !price.closest("button"))))) return author;
+        const pricedPurchase = officialButtons.some(button => [...button.querySelectorAll("span")].some(label => {
           const price = /^(?:拡散で応援して購入|定価で購入)\s*[：:]\s*(¥.*)$/.exec(label.textContent.trim())?.[1];
           return price && yenPrice.test(price) && visible(label);
         }));
         if (pricedPurchase) return author;
         if (!["flex", "flex-col", "rounded-lg", "border", "border-border-strong", "px-4"].every(c => block.classList.contains(c))) continue;
-        const join = buttons.some(b => b.textContent.trim() === "参加手続きへ");
+        const join = officialButtons.some(b => b.textContent.trim() === "参加手続きへ");
         const membership = [...block.querySelectorAll("a[href]")].some(a => {
           try { const p = new URL(a.href); return p.origin === "https://note.com" && p.pathname === `/${userId}/membership`; } catch { return false; }
         });

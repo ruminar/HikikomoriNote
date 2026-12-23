@@ -11,7 +11,31 @@
   const profileButton = byId("author-search-profile");
   const followingButton = byId("author-search-following");
   const requestedId = /^#([a-zA-Z0-9_]+)$/.exec(location.hash)?.[1];
+  const searchParams = new URLSearchParams(location.hash.slice(1));
+  const searchReason = searchParams.get("search");
   let displayedAuthorId;
+
+  function showPaidSearch() {
+    byId("author-search-heading").textContent = "記事検索を中止しました";
+    document.title = "記事検索を中止しました";
+    byId("author-search-form").hidden = true;
+    byId("author-search-settings").hidden = true;
+    const query = searchParams.get("q");
+    const explanation = searchReason === "paid-only"
+      ? "「有料記事を非表示」が有効なため、有料記事に絞った検索を中止しました。"
+      : "読み込んだ記事がすべて有料記事の非表示対象だったため、追加読み込みを中止しました。";
+    notice.textContent = query ? `${explanation} 検索語「${query}」` : explanation;
+    const allArticles = byId("author-search-all-articles");
+    allArticles.hidden = false;
+    allArticles.onclick = () => {
+      const url = new URL("https://note.com/search");
+      url.searchParams.set("context", "note");
+      for (const key of ["q", "sort", "mode"]) {
+        if (searchParams.has(key)) url.searchParams.set(key, searchParams.get(key));
+      }
+      location.replace(url.href);
+    };
+  }
 
   function showAuthor(rule, settings) {
     const id = "@" + rule.userId;
@@ -73,6 +97,7 @@
     }
     submit.disabled = false;
   };
+  if (searchReason === "paid-only" || searchReason === "all-hidden") showPaidSearch();
   void (async () => {
     try {
       const settings = core.readSettings(await platform.load());

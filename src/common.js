@@ -224,6 +224,13 @@
     return { tags, warning: invalid ? "タグの保存データに異常があります。正常な項目だけ表示しています。タグ編集を停止しました。元のデータを保存してから、開発者へ修復をご相談ください。" : "" };
   }
   function tagUrl(tag) { return `https://note.com/search?q=${encodeURIComponent(`#${normalizeTag(tag)}`)}&context=note&mode=search&sort=new`; }
+  function articleSearchContext(url) {
+    if (pageKind(url)?.type !== "search") return null;
+    const page = new URL(url), contexts = page.searchParams.getAll("context");
+    if (page.username || page.password || contexts.length > 1) return null;
+    const context = contexts[0] ?? "note";
+    return context === "note" || context === "note_for_sale" ? context : null;
+  }
   function articleSearchTabUrl(currentUrl, targetUrl) {
     try {
       const current = new URL(currentUrl), target = new URL(targetUrl, current);
@@ -635,7 +642,7 @@
   globalThis.HikikomoriNote = Object.freeze({ settingsKey, isHome, isDashboard, shouldRedirect, normalizeUserId, readSettings, profileUrl,
     modeOf, operationModes, availableGroups, selectedGroupId, groupSymbols, themeOf, usesTags, usesFollowing, usesLogoBack, favoriteTouchHandle,
     exportSettings, parseSettingsExport, inspectSettingsImport, settingsToken, authorId, authorName, isSelf, authorRule, authorLabel, sortAuthors,
-    excludedHiddenAuthor, normalizeHiddenAuthors, strictUserBlockActive, hiddenAuthorSearch,
+    excludedHiddenAuthor, normalizeHiddenAuthors, strictUserBlockActive, hiddenAuthorSearch, articleSearchContext,
     favorite, favoriteKey, favoriteLabel, favoriteUrl, favoriteClickPosition, authorSearchUrl, searchedAuthor, favoriteUser, favoriteMagazine, favoriteMembership, favoriteArticle, articleAddress, favoriteSchema, bookIconPath, membershipIconPath, membershipPage, questionPage,
     normalizeTag, normalizeTagCandidates, bulkFavorite, bulkFavoriteCandidates, addableTag, inspectTags, tagUrl, articleSearchTabUrl, pageKind, hasFavoriteMenu, isArticle, isPreviewArticle, groupIds, groupName, normalizeGroupName, selectedGroup, defaultSettings });
 })();
