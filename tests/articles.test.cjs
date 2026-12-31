@@ -13,7 +13,7 @@ function articleCopyUi(options={}) {
  doc.getElementById('note-article').getBoundingClientRect=()=>({left:options.left??240,width:700});
  const win={AbortController,matchMedia:query=>({matches:query.includes("max-width")?options.wide===false:options.wide!==false}),getComputedStyle:node=>({display:node.hidden?'none':'block',visibility:node.getAttribute('data-visibility')||'visible',opacity:node.getAttribute('data-opacity')||'1'})};
  const copies=[],dates=[];
- const ui=f.context.HikikomoriNoteUi.create(doc,win,{copyArticle:async(value,date)=>{if(options.fail)throw Error('clipboard denied');if(options.copy)return options.copy(value,date);copies.push(f.context.HikikomoriNoteArticles.copyText(value,date));dates.push(date);},...(options.loadAdjacent?{loadArticleAdjacent:options.loadAdjacent}:{})});
+ const ui=f.context.HikikomoriNoteUi.create(doc,win,{copyArticle:async(value,date)=>{if(options.fail)throw Error('clipboard denied');if(options.copy)return options.copy(value,date);copies.push(f.context.HikikomoriNoteArticles.copyText(value,date));dates.push(date);},...(options.loadAdjacent?{loadArticleAdjacent:options.loadAdjacent}:{}),carryCtrlArticleList:options.carryCtrlArticleList});
  const update=(url=article().url,patch={})=>ui.update({...f.context.HikikomoriNote.defaultSettings(),...patch},url);update();
  return {f,doc,win,copies,dates,update,ui,get wrapper(){return doc.querySelectorAll('div').find(n=>n.className==='hikikomori-note-article-actions');},get button(){return this.wrapper?.querySelector('button');},get status(){return this.wrapper?.querySelector('span');}};
 }
@@ -137,14 +137,16 @@ function appendAdjacent(f, label, href, title='前後の記事', host=f.doc.body
 }
 
 test('記事末尾の前後リンクをコピーボタンの上へ配置し、遅延出現・片側なしを反映する',()=>{
- const f=articleCopyUi(),links=f.wrapper.querySelectorAll('a[data-hikikomori-note-adjacent]');
+ const carried=[],f=articleCopyUi({carryCtrlArticleList:link=>carried.push(link.href)}),links=f.wrapper.querySelectorAll('a[data-hikikomori-note-adjacent]');
  assert.deepEqual(f.wrapper.children.slice(0,3).map(n=>n.textContent),['◀ 前の記事','次の記事 ▶','記事全文を取得']);
  assert.ok(links.every(n=>!n.hasAttribute('href')&&n.getAttribute('aria-disabled')==='true'));
  const prev=appendAdjacent(f,'前の記事','/test/n/n111','以前の記事'),next=appendAdjacent(f,'次の記事','https://note.com/test/n/n222','以降の記事');f.update();
  assert.equal(links[0].href,'https://note.com/test/n/n111');assert.equal(links[1].href,'https://note.com/test/n/n222');assert.equal(links[0].getAttribute('target'),'_self');assert.equal(links[0].getAttribute('title'),'以前の記事');assert.ok(!links[0].hasAttribute('aria-disabled'));
  const event=links[0].fire('click',{ctrlKey:true});assert.ok(!event.defaultPrevented);
+ links[1].fire('click');assert.deepEqual(carried,['https://note.com/test/n/n111']);
+ links[1].fire('click',{ctrlKey:true});assert.deepEqual(carried,['https://note.com/test/n/n111','https://note.com/test/n/n222']);
  prev.root.remove();f.update();assert.ok(!links[0].hasAttribute('href'));assert.equal(links[1].href,'https://note.com/test/n/n222');
- next.link.setAttribute('href','https://evil.test/test/n/n222');const stale=links[1].fire('click');assert.equal(stale.defaultPrevented,true);assert.ok(!links[1].hasAttribute('href'));
+ next.link.setAttribute('href','https://evil.test/test/n/n222');const stale=links[1].fire('click',{ctrlKey:true});assert.equal(stale.defaultPrevented,true);assert.ok(!links[1].hasAttribute('href'));assert.equal(carried.length,2);
  assert.deepEqual(f.copies,[]);assert.deepEqual(f.copies,[]);
 });
 

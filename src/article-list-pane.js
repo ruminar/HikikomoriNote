@@ -98,10 +98,9 @@
         navigate(saved === true);
       });
     }
-    function carryLinkCard(link, event) {
+    function carryListToNewTab(link, event) {
       if (!snapshot || !article || !event.isTrusted || event.defaultPrevented || event.button !== 0 ||
-          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || link.hasAttribute("download") ||
-          (link.getAttribute("target") || link.ownerDocument.querySelector("base[target]")?.getAttribute("target"))?.toLowerCase() !== "_blank") return;
+          event.altKey || event.metaKey || event.shiftKey || link.hasAttribute("download")) return;
       const target = link.href;
       if (!articleList.articleUrl(target)) return;
       const handoff = win.crypto.randomUUID(), original = link.getAttribute("href");
@@ -112,6 +111,13 @@
       void platform.articleList("stage-article-list-link-card", { pageUrl, target, handoff, account }).catch(() => {});
       link.setAttribute("href", marked);
       win.setTimeout(() => { if (link.getAttribute("href") === marked) link.setAttribute("href", original); }, 0);
+    }
+    function carryLinkCard(link, event) {
+      const target = link.getAttribute("target") || link.ownerDocument.querySelector("base[target]")?.getAttribute("target");
+      if (!event.ctrlKey && target?.toLowerCase() === "_blank") carryListToNewTab(link, event);
+    }
+    function carryCtrlLink(link, event) {
+      if (event.ctrlKey) carryListToNewTab(link, event);
     }
     function followLinkCard(link, event) {
       if (!snapshot || !article) return;
@@ -267,6 +273,7 @@
       for (const item of snapshot.articles) {
         const row = doc.createElement("li"), link = doc.createElement("a");
         link.href = item.url;
+        link.onclick = event => carryCtrlLink(link, event);
         if (item.articleId === article.articleId) link.setAttribute("aria-current", "page");
         if (item.thumbnailUrl) {
           const img = doc.createElement("img");
@@ -418,7 +425,7 @@
       read(revision, articleList.linkCardHandoff(pageUrl) ? 3 : 1);
     }
     return {
-      stage, followLinkCard, update, suspend: reset,
+      stage, followLinkCard, carryCtrlLink, update, suspend: reset,
       stop() { reset(); navigationRevision++; active = false; unsubscribeEditor?.(); }
     };
   }

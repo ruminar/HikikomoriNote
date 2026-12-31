@@ -244,6 +244,36 @@ test("本文内のカードと遅延表示された埋め込みの通常クリ�
   child.root.fire("click", { ...click, composedPath: () => [embeddedLink] });
   assert.equal(calls.length, 2);
 });
+
+test("右一覧のCtrlクリックは新しいタブに一覧を渡し、通常クリックを保つ", async () => {
+  const { context, doc, win, ui } = domFixture(
+    '<article id="note-article"><div data-note-key="n1"><div id="note-body" data-name="body"></div></div></article>'
+  );
+  doc.documentElement.clientWidth = 1440;
+  doc.querySelector('[id="note-body"]').getBoundingClientRect = () => ({ width: 620, right: 890 });
+  const list = snapshot(timeline, "timeline", first);
+  list.articles.push({ articleId: "n2", url: second, title: "次の記事" });
+  const requests = [];
+  const pane = context.HikikomoriNoteArticleListPane.create(doc, win, {
+    async articleList(type, patch) {
+      if (type === "read-article-list") return { snapshot: list };
+      requests.push({ type, ...patch });
+    }
+  }, ui);
+  pane.update(true, first);
+  await settle();
+  const link = doc.querySelector("ul").querySelectorAll("a")[1];
+  const click = { button: 0, isTrusted: true };
+  link.fire("click", { ...click });
+  link.fire("click", { ...click, ctrlKey: true, shiftKey: true });
+  link.fire("click", { ...click, ctrlKey: true, defaultPrevented: true });
+  assert.equal(requests.length, 0);
+  const event = link.fire("click", { ...click, ctrlKey: true });
+  assert.equal(event.defaultPrevented, undefined);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].target, second);
+  assert.deepEqual({ ...context.HikikomoriNoteArticleList.linkCardHandoff(link.href) }, { id: requests[0].handoff, url: second });
+});
 function signedInHeader() {
   return '<header data-header-state="navbar"><nav aria-label="自分のコンテンツや通知"></nav>' +
     '<button><img src="https://assets.st-note.com' + account + '"></button></header>';

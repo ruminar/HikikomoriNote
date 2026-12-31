@@ -1977,7 +1977,8 @@
         link.onclick = event => {
           const source = win.location?.href || currentUrl;
           const target = !disposed && currentSettings?.enabled && wrapper.isConnected && resolvedArticleAdjacent(source)[direction];
-          if (!target || target.url !== link.getAttribute("href")) { event.preventDefault(); if (!disposed && wrapper.isConnected) syncArticleAdjacent(wrapper, source); }
+          if (!target || target.url !== link.getAttribute("href")) { event.preventDefault(); if (!disposed && wrapper.isConnected) syncArticleAdjacent(wrapper, source); return; }
+          if (event.ctrlKey) actions.carryCtrlArticleList?.(link, event);
         };
         wrapper.append(link);
       }

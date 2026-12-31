@@ -16,6 +16,7 @@
     settingsUrl: () => homeDestination(),
     authorSearchDestination,
     stopPaidSearch,
+    carryCtrlArticleList: (link, event) => articlePane?.carryCtrlLink(link, event),
     loadArticleAdjacent: (url, signal) => globalThis.HikikomoriNoteArticles.adjacent(url, fetch,
       signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)),
     copyArticle: (article, publishedAt) => navigator.clipboard.writeText(globalThis.HikikomoriNoteArticles.copyText(article, publishedAt)),
