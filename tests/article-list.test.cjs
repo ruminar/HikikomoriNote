@@ -496,7 +496,8 @@ test("マガジン候補の保存に失敗しても本文へ進み、待機中�
 
 test("狭幅でも一覧を読み込み、拡大・縮小時には再取得せず右ペインと選択行を切り替える", async () => {
   const { context, doc, win, ui } = domFixture(
-    '<article id="note-article"><div data-note-key="n1"><div id="note-body" data-name="body"></div></div></article>'
+    '<div class="isolate"><header data-header-state="navbar"></header><main id="main-content">' +
+    '<article id="note-article"><div data-note-key="n1"><div id="note-body" data-name="body"></div></div></article></main></div>'
   );
   doc.querySelector('[id="note-body"]').getBoundingClientRect = () => ({ width: 620, right: 890 });
   let reads = 0;
@@ -509,6 +510,7 @@ test("狭幅でも一覧を読み込み、拡大・縮小時には再取得せ�
   doc.documentElement.clientWidth = 1440;
   pane.update(true, first);
   assert.equal(doc.querySelector('[aria-current="page"]').href, first);
+  assert.equal(doc.querySelector("aside").parentElement, doc.querySelector("header").parentElement);
   assert.equal(doc.querySelector("aside").querySelector("a").href, timeline);
   assert.equal(doc.querySelector("aside").style.width, "320px");
   doc.documentElement.clientWidth = 1180;

@@ -173,7 +173,7 @@
         pageUrl, sourceUrl: snapshot.sourceUrl, account: profile, liked
       }).catch(() => {});
     }
-    function render(width) {
+    function render(width, host) {
       const aside = doc.createElement("aside");
       aside.setAttribute(owned, "");
       aside.setAttribute("aria-label", "遷移元の記事一覧");
@@ -273,7 +273,7 @@
       };
       aside.append(toolbar, heading, list);
       display();
-      doc.body.append(aside);
+      host.append(aside);
       if (displayMode === "list") restoreList();
       return aside;
     }
@@ -288,7 +288,11 @@
         return;
       }
       const size = displayMode === "button" ? "max-content" : width + "px";
-      if (!pane?.isConnected) pane = render(size);
+      if (!pane?.isConnected) {
+        // 公式ヘッダーのポップアップと同じ重なり順の中に配置する。
+        const host = body.closest('main[id="main-content"]')?.parentElement ?? doc.body;
+        pane = render(size, host);
+      }
       if (pane.style.width !== size) pane.style.width = size;
       if (pane.hidden) {
         pane.hidden = false;

@@ -346,6 +346,7 @@ form[data-hikikomori-note-search-clear-layout] > [data-name="Field"] { flex: 1; 
   inset-block-start: max(72px, calc(var(--navbar-primary-height, 64px) + 12px));
   inset-inline-end: 16px;
   margin-inline-end: 4px;
+  /* The native article header is at 21 within the same stacking context. */
   z-index: 20;
   box-sizing: border-box;
   display: flex;
