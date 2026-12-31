@@ -12,6 +12,7 @@ const timeline = note + "/following";
 const search = note + "/search?q=tag&context=note&sort=new";
 const magazine = note + "/writer/m/m123";
 const creatorMagazines = note + "/writer/magazines";
+const ownNotes = note + "/notes?status=published";
 const first = note + "/writer/n/n1";
 const second = note + "/other/n/n2";
 const account = "/production/uploads/images/1234/profile_test.png";
@@ -201,6 +202,52 @@ function card(id, author = "writer", extra = "", linkSuffix = "") {
   return '<div class="grid-rows-subgrid"><div><a class="absolute inset-0" href="/' +
     author + '/n/' + id + linkSuffix + '"></a><h3></h3>' + extra + '</div></div>';
 }
+
+test("自分の記事から同じ一覧の公開行だけ取得し、他の管理画面や編集リンクを取得しない", () => {
+  const makeRow = (id, url, isHidden = false) => '<li' + (isHidden ? ' hidden' : '') + '><div class="relative flex min-w-0 bg-surface-normal">' +
+    '<a id="' + id + '" class="absolute inset-0" aria-label="記事 ' + id + '" title="記事 ' + id + '" href="' + url + '"></a>' +
+    '<div><input type="checkbox" aria-label="記事を選択"></div>' +
+    '<div><h3></h3><div><span><span class="bg-surface-success" aria-hidden="true"></span></span></div></div>' +
+    '<div><img src="https://assets.st-note.com/img/sample.png" width="48"></div><div><button type="button"></button></div></div></li>';
+  const { context, doc, ui } = domFixture('<main><ul>' +
+    makeRow("first", first) + makeRow("draft", note + "/notes/n3/edit") + makeRow("second", second) +
+    makeRow("duplicate", second) + makeRow("hidden", note + "/writer/n/n4", true) +
+    makeRow("preview", note + "/writer/n/n5?preview=1") + makeRow("unpublished", note + "/writer/n/n6") +
+    '</ul><aside><ul>' + makeRow("other-list", note + "/writer/n/n7") + '</ul></aside></main>');
+  for (const anchor of doc.querySelectorAll("a[href]")) {
+    const heading = anchor.parentElement.querySelector("h3");
+    heading.textContent = anchor.getAttribute("title");
+    const label = heading.parentElement.querySelector("span");
+    const indicator = label.children[0];
+    label.textContent = ["draft", "unpublished"].includes(anchor.getAttribute("id")) ? "下書き" : "公開中";
+    label.append(indicator);
+  }
+  const settings = context.HikikomoriNote.readSettings({ enabled: true });
+  const selected = doc.getElementById("second");
+  const captured = ui.captureArticleList(selected, settings, ownNotes);
+  assert.equal(captured.target, second);
+  assert.equal(captured.snapshot.sourceTitle, "自分の記事");
+  assert.equal(captured.snapshot.sourceUrl, ownNotes);
+  assert.equal(captured.snapshot.sourceType, "own-notes");
+  assert.deepEqual(Array.from(captured.snapshot.articles, item => [item.articleId, item.thumbnailUrl]), [
+    ["n1", "https://assets.st-note.com/img/sample.png"], ["n2", "https://assets.st-note.com/img/sample.png"]
+  ]);
+  for (const id of ["draft", "preview", "unpublished", "other-list"]) {
+    assert.equal(ui.captureArticleList(doc.getElementById(id), settings, ownNotes), null);
+  }
+  assert.equal(ui.captureArticleList(selected, settings, note + "/notes/viewed"), null);
+  assert.equal(ui.captureArticleList(selected, settings, "https://else.test/notes"), null);
+});
+
+test("自分の記事の候補は同じタブの本文に引き継ぎ、照合IDから絞り込み付きの遷移元へ戻れる", async () => {
+  const f = background(), list = modules().HikikomoriNoteArticleList, handoff = randomUUID();
+  f.tabs.set(1, ownNotes);
+  assert.equal(await f.stage(ownNotes, first, snapshot(ownNotes, "own-notes", first), { handoff }), true);
+  assert.equal((await f.read(list.magazineDestination(first, handoff), "link", "", 2)).snapshot, null);
+  const confirmed = await f.read(list.magazineDestination(first, handoff), "link", "");
+  assert.equal(confirmed.snapshot.sourceUrl, ownNotes);
+  assert.equal(confirmed.snapshot.sourceHasMagazineEditLink, false);
+});
 
 test("本文内のカードと遅延表示された埋め込みの通常クリックだけを別タブの引き継ぎに使う", async () => {
   const { context, doc, win, ui } = domFixture(

@@ -18,6 +18,7 @@
   function sourceType(value) {
     const url = noteUrl(value);
     if (!url) return null;
+    if (/^\/notes\/?$/.test(url.pathname)) return "own-notes";
     const kind = core.pageKind(url.href)?.type;
     if (kind === "following") return "timeline";
     if (kind === "profile" && /^\/\w+\/magazines\/?$/.test(url.pathname)) return "creator-magazines";
@@ -27,6 +28,7 @@
     return core.isHome(url.href) ? "home" : null;
   }
   function isMagazineSource(type) { return type === "magazine" || type === "creator-magazines"; }
+  function usesSameTabHandoff(type) { return isMagazineSource(type) || type === "own-notes"; }
   function articleUrl(value) {
     if (!noteUrl(value)) return null;
     try {
@@ -173,7 +175,7 @@
         const snapshot = readSnapshot(patch.snapshot);
         if (!snapshot || snapshot.sourceUrl !== pageUrl || !snapshot.articles.some(article => article.url === target) ||
             (isMagazineSource(source) && patch.publicMagazine !== true && !snapshot.magazineAccount)) return null;
-        const handoff = isMagazineSource(source) && handoffId.test(patch.handoff) ? patch.handoff : null;
+        const handoff = usesSameTabHandoff(source) && handoffId.test(patch.handoff) ? patch.handoff : null;
         const previous = (await port.getArticleList([pendingKey]))[pendingKey];
         if (!previous || previous.time <= patch.time) {
           await port.setArticleList(pendingKey, { source: pageUrl, target, documentId: patch.documentId, time: patch.time, handoff, snapshot });
@@ -272,7 +274,7 @@
   }
 
   globalThis.HikikomoriNoteArticleList = Object.freeze({
-    sourceType, isMagazineSource, articleUrl, thumbnail, accountMarker, magazineDestination, magazineHandoff,
+    sourceType, isMagazineSource, usesSameTabHandoff, articleUrl, thumbnail, accountMarker, magazineDestination, magazineHandoff,
     linkCardDestination, linkCardHandoff, createStore
   });
 })();

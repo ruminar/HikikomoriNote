@@ -1486,9 +1486,38 @@
       }
       return false;
     }
+    function captureOwnNotes(link, url, list) {
+      const item = link.parentElement?.parentElement;
+      if (item?.tagName !== "LI" || !item.parentElement || link.closest(`article, aside, nav, footer, [${owned}]`)) return null;
+      const articles = new Map();
+      let selected;
+      for (const row of item.parentElement.children) {
+        if (row.tagName !== "LI") continue;
+        const content = [...row.children].find(child => hasClasses(child, ["relative", "flex", "min-w-0", "bg-surface-normal"]));
+        const anchor = content && [...content.children].find(child => child.tagName === "A" && hasClasses(child, ["absolute", "inset-0"]));
+        if (!anchor || !visible(anchor)) continue;
+        const article = list.articleUrl(anchor.href);
+        if (!article || anchor.href !== article.url) continue;
+        const heading = content.querySelector("h3"), title = heading?.textContent.trim();
+        if (!title || ![anchor.getAttribute("title"), anchor.getAttribute("aria-label")].includes(title)) continue;
+        const published = [...heading.parentElement.querySelectorAll("span")].some(span =>
+          span.textContent.trim() === "公開中" && span.querySelector('[class~="bg-surface-success"]') && visible(span));
+        if (!published) continue;
+        if (anchor === link) selected = article;
+        if (articles.has(article.articleId)) continue;
+        const image = content.querySelector("img");
+        articles.set(article.articleId, { ...article, title, thumbnailUrl: list.thumbnail(image?.src || image?.getAttribute("src")) });
+      }
+      if (!selected) return null;
+      return {
+        target: selected.url,
+        snapshot: { schemaVersion: 1, sourceUrl: url, sourceType: "own-notes", sourceTitle: "自分の記事", articles: [...articles.values()] }
+      };
+    }
     function captureArticleList(link, settings, url) {
       const list = globalThis.HikikomoriNoteArticleList, sourceType = list.sourceType(url);
       if (!sourceType || (sourceType === "home" && core.modeOf(settings) !== "social")) return null;
+      if (sourceType === "own-notes") return captureOwnNotes(link, url, list);
       const preview = sourceType === "creator-magazines" ? magazinePreviewList(link, url) : null;
       const magazine = sourceType === "magazine" ? magazineListInfo(url) : preview;
       if (list.isMagazineSource(sourceType) && (!magazine || (sourceType === "magazine" && /[?#]/.test(url)))) return null;

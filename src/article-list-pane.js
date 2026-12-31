@@ -75,13 +75,13 @@
       if (!articleList.articleUrl(destination) || !source || link.closest("[" + owned + "]")) return;
       const candidate = noteUi.captureArticleList(link, settings, url);
       if (!candidate) return;
-      const handoff = articleList.isMagazineSource(source) && event?.cancelable ? win.crypto.randomUUID() : null;
+      const handoff = articleList.usesSameTabHandoff(source) && event?.cancelable ? win.crypto.randomUUID() : null;
       const saving = platform.articleList("stage-article-list", { ...candidate, pageUrl: url, time, documentId, handoff });
       if (!handoff) {
         void saving.catch(() => {});
         return;
       }
-      // マガジンのカードは同一タブで文書を移動するため、送信元が消える前に候補を受け渡す。
+      // 文書ごと移動する一覧では、送信元が消える前に候補を受け渡す。
       event.preventDefault();
       event.stopImmediatePropagation();
       let finished = false;
