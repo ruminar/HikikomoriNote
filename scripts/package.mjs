@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 export const runtimeFiles = [
   "home.html", "author-search.html", "LICENSE", "NOTICE", "_locales/ja/messages.json",
   "src/common.js", "src/platform/browser-api.js", "src/routing.js", "src/author-search.js",
-  "src/tag-discovery.js", "src/tag-discovery.css", "src/background.js", "src/articles.js", "src/content.js", "src/note-ui.js", "src/user-block.js", "src/content.css", "src/embed-likes.js", "src/embed-likes.css", "src/home.js", "src/home.css",
+  "src/tag-discovery.js", "src/tag-discovery.css", "src/background.js", "src/articles.js", "src/article-list.js", "src/article-list-pane.js", "src/content.js", "src/note-ui.js", "src/user-block.js", "src/content.css", "src/embed-likes.js", "src/embed-likes.css", "src/home.js", "src/home.css",
   "icons/icon16.png", "icons/icon32.png", "icons/icon48.png", "icons/icon128.png"
 ];
 export async function createManifest(browser) {

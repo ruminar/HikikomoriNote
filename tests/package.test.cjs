@@ -61,7 +61,7 @@ test("FirefoxのManifestだけ背景処理・ID・Android対応・データ収�
   assert.equal(chromium.background.service_worker, "src/background.js");
   assert.equal(chromium.background.scripts, undefined);
   assert.equal(firefox.background.service_worker, undefined);
-  assert.deepEqual(firefox.background.scripts, ["src/common.js", "src/platform/browser-api.js", "src/routing.js", "src/background.js"]);
+  assert.deepEqual(firefox.background.scripts, ["src/common.js", "src/platform/browser-api.js", "src/articles.js", "src/article-list.js", "src/routing.js", "src/background.js"]);
   assert.equal(chromium.browser_specific_settings, undefined);
   assert.deepEqual(firefox.browser_specific_settings.gecko_android, { strict_min_version: "142.0" });
   assert.equal(firefox.browser_specific_settings.gecko.id, "hikikomori-note@ruminar");
@@ -87,7 +87,7 @@ test("Firefox Event Page：importScriptsなし・browser名前空間だけで起
       },
       declarativeNetRequest: { async updateDynamicRules(update) { activeRules = JSON.parse(JSON.stringify(update)); } },
       action: { onClicked: { addListener(fn) { onAction = fn; } } },
-      tabs: { async create(options) { opened = options.url; } }
+      tabs: { onRemoved: event(), async create(options) { opened = options.url; } }
     },
     // Firefoxでchromeも公開されていてもbrowserを優先する。
     chrome: { runtime: { id: "wrong-namespace" } }

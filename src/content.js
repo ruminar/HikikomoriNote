@@ -84,6 +84,7 @@
       if (!stopped && revision === before) { settings = readView(value); checkHome(); }
     }
   });
+  const articlePane = globalThis.HikikomoriNoteArticleListPane?.create(document, window, platform, noteUi);
   let settings;
   let revision = 0;
   let stopped = false;
@@ -135,11 +136,13 @@
     restoreLinks();
     userBlock?.stop();
     noteUi?.stop();
+    articlePane?.stop();
     try { unsubscribe?.(); } catch { /* 拡張の再読み込み */ }
     document.removeEventListener("click", onClick, true);
     for (const type of ["auxclick", "keydown", "contextmenu"]) document.removeEventListener(type, onBlockAction, true);
     window.removeEventListener("popstate", checkHome);
     window.removeEventListener("pageshow", checkHome);
+    window.removeEventListener("pagehide", suspendArticleList);
     window.removeEventListener("resize", checkHome);
     window.navigation?.removeEventListener("navigate", onNavigate);
     window.navigation?.removeEventListener("currententrychange", checkHome);
@@ -185,7 +188,8 @@
     location.replace(paidSearchNotice(url, "all-hidden"));
     return true;
   }
-  function checkHome() {
+  function suspendArticleList() { articlePane?.suspend(); }
+  function checkHome(event) {
     if (leavingSearchUrl === location.href) return;
     leavingSearchUrl = undefined;
     if (enabled()) {
@@ -201,6 +205,8 @@
     if (!settings) { noteUi?.prepareSidebar?.(location.href); return; }
     syncedUrl = location.href;
     const restricted = userBlock?.update(settings, syncedUrl);
+    articlePane?.update(settings.enabled && !restricted, syncedUrl,
+      event?.type === "popstate" || event?.navigationType === "traverse" || event?.persisted === true);
     if (restricted) {
       if (!blockedPage) noteUi?.update({ ...settings, enabled: false }, syncedUrl);
     } else {
@@ -261,7 +267,10 @@
     if (searchDestination) {
       event.preventDefault(); event.stopImmediatePropagation(); location.assign(searchDestination); return;
     }
-    if (!core.shouldRedirect(anchor.href, settings)) return;
+    if (!core.shouldRedirect(anchor.href, settings)) {
+      if (event.isTrusted) articlePane?.stage(anchor, settings, location.href);
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     location.assign(homeDestination());
@@ -279,6 +288,7 @@
       for (const type of ["auxclick", "keydown", "contextmenu"]) document.addEventListener(type, onBlockAction, true);
       window.addEventListener("popstate", checkHome);
       window.addEventListener("pageshow", checkHome);
+      window.addEventListener("pagehide", suspendArticleList);
       window.addEventListener("resize", checkHome);
       window.navigation?.addEventListener("navigate", onNavigate);
       window.navigation?.addEventListener("currententrychange", checkHome);

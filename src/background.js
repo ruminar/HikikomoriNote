@@ -2,10 +2,11 @@
 "use strict";
 // ChromiumはService Workerから読込。Firefoxはmanifestのbackground.scriptsで順に読込。
 if (typeof importScripts === "function") {
-  importScripts("common.js", "platform/browser-api.js", "routing.js");
+  importScripts("common.js", "platform/browser-api.js", "articles.js", "article-list.js", "routing.js");
 }
 const port = globalThis.HikikomoriNoteBackgroundPlatform;
 const controller = globalThis.HikikomoriNoteRouting.createController(port);
+const articleList = globalThis.HikikomoriNoteArticleList?.createStore(port);
 function reconcile() {
   void controller.getState().catch(error => console.warn("ひきこもりnote：転送設定を適用できません。", error));
 }
@@ -25,6 +26,11 @@ port.onAction(() => {
 });
 // note上はグループ選択と表示中のタグ・作者の登録。設定変更・削除・並べ替えは専用ホームに限定。
 port.onMessage((message, sender, respond) => {
+  if (articleList && ["stage-article-list", "read-article-list", "open-article-list-magazine"].includes(message?.type)) {
+    if (!port.isNoteSender(sender)) return false;
+    void articleList(message, sender).then(settings => respond({ ok: true, settings }), () => respond({ ok: false }));
+    return true;
+  }
   let operation;
   if (port.isHomeSender(sender)) {
     if (message?.type === "get-state") operation = controller.getState();

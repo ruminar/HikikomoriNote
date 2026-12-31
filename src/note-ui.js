@@ -658,8 +658,8 @@
       }
       return null;
     }
-    function magazineOwner() {
-      const page = core.pageKind(currentUrl);
+    function magazineDetails(url) {
+      const page = core.pageKind(url);
       if (page?.type !== "magazine") return null;
       const confirmed = [...doc.querySelectorAll('a[data-id="NavigationItem"]')].some(a => {
         if (!a.closest("nav") || a.closest("article") || a.closest(`[${owned}]`)) return false;
@@ -676,23 +676,57 @@
           if (!root || root.querySelectorAll("h1").length !== 1 || ![...root.querySelectorAll("a[href]")].some(a => {
             try { return new URL(a.href).href.replace(/\/$/, "") === core.profileUrl(page.user) && a.getAttribute("aria-label")?.endsWith("のクリエイターページへ"); } catch { return false; }
           })) continue;
-          // PC/狭幅の公式操作列は両方DOMに存在する。表示中の列だけへ自分のボタンを加える。
-          for (const button of host.querySelectorAll("button")) {
-            if (button.closest(`[${owned}]`) || !visible(button)) continue;
-            const label = button.textContent.trim(), kind = button.getAttribute("data-name");
-            if (!(kind === "ToggleButton" && ["フォロー", "フォロー中", "フォローを外す"].includes(label)) && !(kind === "Button" && label === "購入手続きへ")) continue;
-            let row = button.parentElement;
-            for (let d = 0; row && d < 4 && host.contains(row); d++, row = row.parentElement) {
-              if (!hasClasses(row, ["flex", "flex-wrap", "justify-end", "gap-4"])) continue;
-              try {
-                const item = core.favoriteMagazine({ type: "magazine", userId: page.user, magazineId: page.magazineId, displayName: core.authorName(heading.textContent) });
-                if (item.displayName) return { ...item, host, row };
-              } catch { /* 名前が取得できない間は登録欄を出さない */ }
-            }
-          }
+          return { page, host, heading };
         }
       }
       return null;
+    }
+    function magazineOwner() {
+      const details = magazineDetails(currentUrl);
+      if (!details) return null;
+      const { page, host, heading } = details;
+      // PC/狭幅の公式操作列は両方DOMに存在する。表示中の列だけへ自分のボタンを加える。
+      for (const button of host.querySelectorAll("button")) {
+        if (button.closest(`[${owned}]`) || !visible(button)) continue;
+        const label = button.textContent.trim(), kind = button.getAttribute("data-name");
+        if (!(kind === "ToggleButton" && ["フォロー", "フォロー中", "フォローを外す"].includes(label)) && !(kind === "Button" && label === "購入手続きへ")) continue;
+        let row = button.parentElement;
+        for (let d = 0; row && d < 4 && host.contains(row); d++, row = row.parentElement) {
+          if (!hasClasses(row, ["flex", "flex-wrap", "justify-end", "gap-4"])) continue;
+          try {
+            const item = core.favoriteMagazine({ type: "magazine", userId: page.user, magazineId: page.magazineId, displayName: core.authorName(heading.textContent) });
+            if (item.displayName) return { ...item, host, row };
+          } catch { /* 名前が取得できない間は登録欄を出さない */ }
+        }
+      }
+      return null;
+    }
+    function magazineListInfo(url) {
+      const details = magazineDetails(url);
+      if (!details) return null;
+      const { page, host, heading } = details;
+      const statuses = new Set();
+      // note が現在のマガジンに渡した公開状態だけを読む。埋め込みスクリプトは実行しない。
+      const pattern = /\\"magazine\\":\{\\"id\\":\d+,\\"key\\":\\"(m[a-zA-Z0-9]+)\\",\\"status\\":\\"([a-z_]+)\\"/g;
+      for (const script of doc.querySelectorAll("script")) {
+        if (script.hasAttribute("src")) continue;
+        for (const match of script.textContent.matchAll(pattern)) {
+          if (match[1] === page.magazineId) statuses.add(match[2]);
+        }
+      }
+      const operations = [...host.querySelectorAll("a[href], button")].filter(element =>
+        !element.closest("[" + owned + "]") && visible(element) && !element.disabled && element.getAttribute("aria-disabled") !== "true");
+      const canFollowOrBuy = operations.some(element => {
+        const kind = element.getAttribute("data-name"), text = element.textContent.trim();
+        return (kind === "ToggleButton" && text === "フォロー") || (kind === "Button" && text === "購入手続きへ");
+      });
+      const noindex = [...doc.querySelectorAll('meta[name="robots"]')].some(meta => /\bnoindex\b/i.test(meta.content));
+      if (noindex || (statuses.size ? statuses.size !== 1 || !statuses.has("public") : !canFollowOrBuy)) return null;
+      return {
+        title: heading.textContent,
+        editable: operations.some(control => control.textContent.trim().replace(/\s/g, "") === "並び替え・削除" ||
+          control.getAttribute("aria-label")?.trim() === "並び替え・削除")
+      };
     }
     function articleFavoriteOwner() {
       try {
@@ -1275,8 +1309,11 @@
         link.getAttribute("title") && link.getAttribute("aria-label") && core.isArticle(link.href) &&
         link.parentElement.querySelector("h3") &&
         !isAllowedCard(card, link, settings) &&
-        ([...link.parentElement.querySelectorAll("span[class]")].some(isArticlePrice) ||
-          [...link.parentElement.querySelectorAll("path[d]")].some(isMembershipLock)));
+        hasPaidArticleIndicator(link.parentElement));
+    }
+    function hasPaidArticleIndicator(card) {
+      return [...card.querySelectorAll("span[class]")].some(isArticlePrice) ||
+        [...card.querySelectorAll("path[d]")].some(isMembershipLock);
     }
     function isAllowedCard(card, link, settings) {
       if (!settings.noteUserId || settings.authorWarning) return false;
@@ -1343,17 +1380,18 @@
       membershipRecommendations.clear();
       for (const target of current) membershipRecommendations.add(target);
     }
-    function allSearchResultsArePaid(targets, url) {
-      if (!targets.size) return false;
+    function searchResultGrids(url, forSnapshot = false) {
       const main = doc.querySelector('main[id="main-content"]');
-      if (!main) return false;
+      if (!main) return [];
       const current = new URL(url).searchParams;
       const currentQuery = (current.get("q") || "").trim();
+      const context = core.articleSearchContext(url);
       const currentTab = [...main.querySelectorAll('a[data-id="NavigationItem"]')].some(link =>
         link.getAttribute("aria-current") === "page" && core.articleSearchContext(link.href) === "note" &&
         (new URL(link.href).searchParams.get("q") || "").trim() === currentQuery);
-      if (!currentTab) return false;
-      const expectedSort = current.get("sort");
+      if (!currentTab || !context) return [];
+      const expectedSort = current.get("sort") || (forSnapshot ? "popular" : "");
+      const grids = [];
       for (const grid of main.querySelectorAll('div[class~="grid-cols-1"]')) {
         if (!grid.classList.contains("grid") || grid.closest("article") || grid.closest(`[${owned}]`)) continue;
         const siblings = [...grid.parentElement.children];
@@ -1361,11 +1399,67 @@
         const sort = sortRow?.querySelector('[aria-label="検索結果の並び順"]');
         if (!sort || (expectedSort && ![...sort.querySelectorAll('button[aria-pressed="true"]')]
             .some(button => button.getAttribute("data-key") === expectedSort))) continue;
+        const filter = forSnapshot && sortRow.querySelector('button[aria-label="記事の絞り込み"]');
+        if (context === "note_for_sale" && forSnapshot && filter?.textContent.trim() !== "有料の記事") continue;
+        if (context === "note" && filter && filter.textContent.trim() !== "すべての記事") continue;
+        grids.push(grid);
+      }
+      return grids;
+    }
+    function allSearchResultsArePaid(targets, url) {
+      if (!targets.size) return false;
+      for (const grid of searchResultGrids(url)) {
         const slots = [...grid.children].filter(slot => !(slot.classList.contains("col-span-full") &&
           slot.children.length === 1 && slot.children[0].getAttribute("data-testid") === "infinite-scroll-trigger"));
         if (slots.length && slots.every(slot => targets.has(slot))) return true;
       }
       return false;
+    }
+    function captureArticleList(link, settings, url) {
+      const list = globalThis.HikikomoriNoteArticleList, sourceType = list.sourceType(url);
+      if (!sourceType || (sourceType === "home" && core.modeOf(settings) !== "social")) return null;
+      const magazine = sourceType === "magazine" ? magazineListInfo(url) : null;
+      if (sourceType === "magazine" && (!magazine || /[?#]/.test(url))) return null;
+      const scopes = sourceType === "search" ? searchResultGrids(url, true) : [...doc.querySelectorAll("main")];
+      if (!scopes.some(scope => scope.contains(link))) return null;
+      const candidates = new Map(), sourcePage = core.pageKind(url);
+      let selected;
+      for (const scope of scopes) {
+        for (const anchor of scope.querySelectorAll("a[href]")) {
+          if (!anchor.getAttribute("href").includes("/n/")) continue;
+          if (anchor.closest("article, nav, footer, aside, [" + owned + "]")) continue;
+          const content = anchor.parentElement, card = content?.parentElement;
+          if (!card || !(card.classList.contains("grid-rows-subgrid") || isHomeArticleCard(card)) ||
+              !anchor.classList.contains("absolute") ||
+              !(anchor.classList.contains("inset-0") || anchor.classList.contains("-inset-2"))) continue;
+          const title = content.querySelector("h3")?.textContent.trim();
+          if (!title || !visible(anchor)) continue;
+          const article = list.articleUrl(anchor.href);
+          if (!article || (sourceType === "magazine" && new URL(article.url).searchParams.get("magazine_key") !== sourcePage.magazineId)) continue;
+          const rule = settings.noteUserId && !settings.authorWarning ? core.authorRule(settings, article.userName) : null;
+          if (rule?.action === "hide" && !core.isSelf(settings, article.userName)) continue;
+          if (settings.hidePaidArticles && !isAllowedCard(card, anchor, settings) && hasPaidArticleIndicator(content)) continue;
+          if (anchor === link) selected = article;
+          if (candidates.has(article.articleId)) continue;
+          const author = [...card.querySelectorAll('a[data-name="avatar"]')].find(avatar => {
+            try { return core.authorId(avatar.href).toLowerCase() === article.userName.toLowerCase(); } catch { return false; }
+          });
+          const authorName = author?.getAttribute("aria-label")?.replace(/のプロフィールへのリンク$/, "") || author?.querySelector("img")?.alt;
+          const cover = [...card.querySelectorAll("img")].find(image => !image.closest('[data-name="avatar"]') && Number(image.getAttribute("width")) >= 100);
+          candidates.set(article.articleId, { ...article, title, authorName, thumbnailUrl: list.thumbnail(cover?.src) });
+        }
+      }
+      if (!selected) return null;
+      // 複数のカードが同じ記事を示す場合、選択された記事には実際に開くURLを使う。
+      candidates.get(selected.articleId).url = selected.url;
+      const sourceTitle = magazine?.title || (sourceType === "search" ? new URL(url).searchParams.get("q")?.trim() : doc.title);
+      return {
+        target: selected.url, publicMagazine: Boolean(magazine),
+        snapshot: {
+          schemaVersion: 1, sourceUrl: url, sourceType, sourceTitle,
+          sourceHasMagazineEditLink: magazine?.editable === true, articles: [...candidates.values()]
+        }
+      };
     }
     function syncPaidCards(settings, url) {
       let active = false;
@@ -1634,13 +1728,16 @@
       articleActions?.remove(); articleActions = undefined; articleActionsKey = undefined;
       articleAdjacentState?.controller?.abort(); articleAdjacentState = undefined;
     }
+    function currentArticleBody(articleId) {
+      const article = doc.querySelector('article[id="note-article"]'), bodies = article?.querySelectorAll('[id="note-body"]');
+      const body = bodies?.length === 1 ? bodies[0] : null, region = body?.closest('[data-note-key]');
+      return body?.getAttribute("data-name") === "body" && article.contains(region) &&
+        region?.getAttribute("data-note-key") === articleId && visible(body) ? body : null;
+    }
     function articleAdjacentSource(url) {
       try {
         const source = globalThis.HikikomoriNoteArticles.adjacentPage(url);
-        const article = doc.querySelector('article[id="note-article"]'), bodies = article?.querySelectorAll('[id="note-body"]');
-        const body = bodies?.length === 1 ? bodies[0] : null, region = body?.closest('[data-note-key]');
-        return body?.getAttribute('data-name') === 'body' && visible(body) && article.contains(region) &&
-          region?.getAttribute('data-note-key') === source.articleId ? source : null;
+        return currentArticleBody(source.articleId) ? source : null;
       } catch { return null; }
     }
     function articleAdjacent(url) {
@@ -2576,7 +2673,7 @@
       pruneProfileLayout();
     }
     return Object.freeze({
-      update, prepareSidebar,
+      update, prepareSidebar, captureArticleList, currentArticleBody,
       invalidatePaidCards() {
         accountMenuDirty = true;
         notificationTitlesDirty = true;

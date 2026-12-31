@@ -3,6 +3,8 @@
     "scripts": [
       "src/common.js",
       "src/platform/browser-api.js",
+      "src/articles.js",
+      "src/article-list.js",
       "src/routing.js",
       "src/background.js"
     ]
