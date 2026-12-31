@@ -253,6 +253,7 @@
     if (onBlockAction(event) || !enabled() || event.defaultPrevented || event.button !== 0 ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const anchor = event.composedPath().find(node => node?.tagName === "A");
+    if (anchor) articlePane?.followLinkCard(anchor, event);
     if (!anchor || anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) return;
     if (core.usesLogoBack(settings) && event.isTrusted === true && event.cancelable === true && core.isHome(anchor.href) &&
         globalThis.HikikomoriNoteUi?.isOfficialHeaderLogo(anchor, location.href)) {

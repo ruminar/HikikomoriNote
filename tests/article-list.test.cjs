@@ -32,10 +32,11 @@ function snapshot(sourceUrl, sourceType, url, editable = false) {
 }
 function background() {
   const context = modules(), data = new Map(), tabs = new Map([[1, timeline], [2, first]]), opened = [];
+  const containers = new Map();
   let remove, delay, failSnapshot = false;
   const port = {
     onArticleListTabRemoved: listener => { remove = listener; },
-    articleListTab: async sender => ({ id: sender.tab.id, url: tabs.get(sender.tab.id) }),
+    articleListTab: async sender => ({ id: sender.tab.id, url: tabs.get(sender.tab.id), cookieStoreId: containers.get(sender.tab.id) }),
     getArticleList: async keys => Object.fromEntries(keys.map(key => [key, data.get(key)])),
     setArticleList: async (key, value) => {
       if (key.endsWith(":pending")) await delay;
@@ -60,8 +61,47 @@ function background() {
       pageUrl, account: profile, arrival: { kind, from, time: Date.now(), documentId: kind === "spa" ? "source-document" : "article-document" }
     }, tabId);
   };
-  return { stage, read, send, data, tabs, opened, remove, delay: promise => { delay = promise; }, failSnapshot: () => { failSnapshot = true; } };
+  return { stage, read, send, data, tabs, containers, opened, remove, delay: promise => { delay = promise; }, failSnapshot: () => { failSnapshot = true; } };
 }
+
+test("本文内カードの別タブに一覧を一度だけコピーし、元タブと他のコンテナーに影響しない", async () => {
+  const f = background(), list = modules().HikikomoriNoteArticleList, id = randomUUID();
+  await f.stage(timeline, first, snapshot(timeline, "timeline", first));
+  await f.read(first, "link", timeline);
+  const destination = list.linkCardDestination(second + "#heading", id);
+  assert.deepEqual({ ...list.linkCardHandoff(destination) }, { id, url: second + "#heading" });
+  assert.equal(await f.send("stage-article-list-link-card", { pageUrl: first, target: second, handoff: id }), true);
+  f.containers.set(2, "firefox-container-2");
+  assert.equal((await f.read(destination, "link", "", 2)).snapshot, null);
+  f.containers.delete(2);
+  assert.equal((await f.read(list.linkCardDestination(first, id), "link", "", 2)).snapshot, null);
+  assert.equal((await f.read(destination, "link", "", 2)).snapshot.sourceUrl, timeline);
+  assert.equal((await f.read(destination, "link", "", 3)).snapshot, null);
+  assert.equal((await f.read(first, "history", "", 1)).snapshot.sourceUrl, timeline);
+  f.remove(1);
+  await settle();
+  assert.equal((await f.read(second, "history", "", 2)).snapshot.sourceUrl, timeline);
+});
+
+test("非公開マガジンのリンク先では同じログインを確認し、コピー先でも対象記事を限定する", async () => {
+  const f = background(), list = modules().HikikomoriNoteArticleList, source = first + "?magazine_key=m123";
+  f.tabs.set(1, magazine);
+  await f.stage(magazine, source, { ...snapshot(magazine, "magazine", source), magazineAccount: account });
+  await f.read(source, "link", magazine, 1, account);
+  const stageCard = async () => {
+    const handoff = randomUUID();
+    assert.equal(await f.send("stage-article-list-link-card", { pageUrl: source, target: second, handoff, account }), true);
+    return list.linkCardDestination(second, handoff);
+  };
+  const wrongAccount = account.replace("_test", "_other");
+  assert.equal((await f.read(await stageCard(), "link", "", 2, wrongAccount)).snapshot, null);
+  const destination = await stageCard();
+  assert.equal((await f.read(destination, "link", "", 2)).waitForAccount, true);
+  assert.equal((await f.read(destination, "link", "", 2, account)).snapshot.sourceUrl, magazine);
+  assert.equal((await f.read(second, "history", "", 2, account)).snapshot.sourceUrl, magazine);
+  assert.equal((await f.read(note + "/other/n/n3", "spa", second, 2, account)).snapshot, null);
+  assert.equal((await f.read(second, "history", "", 2, "guest")).snapshot, null);
+});
 
 test("一覧クリックだけでは更新せず、本文到着後に確定する。履歴からはそのタブの最新一覧を読む", async () => {
   const f = background();
@@ -161,6 +201,49 @@ function card(id, author = "writer", extra = "", linkSuffix = "") {
   return '<div class="grid-rows-subgrid"><div><a class="absolute inset-0" href="/' +
     author + '/n/' + id + linkSuffix + '"></a><h3></h3>' + extra + '</div></div>';
 }
+
+test("本文内のカードと遅延表示された埋め込みの通常クリックだけを別タブの引き継ぎに使う", async () => {
+  const { context, doc, win, ui } = domFixture(
+    '<article id="note-article"><div data-note-key="n1"><div id="note-body" data-name="body">' +
+    '<figure embedded-service="note"><a id="card" href="/other/n/n2" target="_blank"></a><iframe class="note-embed"></iframe></figure>' +
+    '<a id="plain" href="/other/n/n2" target="_blank"></a></div></div></article>'
+  );
+  const calls = [], received = [];
+  const pane = context.HikikomoriNoteArticleListPane.create(doc, win, {
+    async articleList(type, message) {
+      if (type === "read-article-list") return { snapshot: snapshot(timeline, "timeline", first) };
+      calls.push(type); received.push(message);
+    }
+  }, ui);
+  pane.update(true, first);
+  await settle();
+  const link = doc.getElementById("card");
+  const click = { button: 0, isTrusted: true, composedPath: () => [link] };
+  pane.followLinkCard(doc.getElementById("plain"), click);
+  pane.followLinkCard(link, { ...click, ctrlKey: true });
+  assert.equal(calls.length, 0);
+  pane.followLinkCard(link, click);
+  assert.equal(click.defaultPrevented, undefined);
+  assert.equal(received[0].target, second);
+  assert.match(link.href, /#.*-link=/);
+  const frame = doc.querySelector("iframe");
+  const child = documentFromHtml('<a class="p-noteEmbed__link" href="/other/n/n2" target="_blank"></a>');
+  child.URL = note + "/embed/notes/n2";
+  child.addEventListener = (...args) => child.root.addEventListener(...args);
+  child.removeEventListener = (...args) => child.root.removeEventListener(...args);
+  frame.contentDocument = child;
+  frame.fire("load");
+  const embeddedLink = child.querySelector("a");
+  child.root.fire("click", { ...click, composedPath: () => [embeddedLink] });
+  assert.deepEqual(calls, ["stage-article-list-link-card", "stage-article-list-link-card"]);
+  assert.match(embeddedLink.href, /#.*-link=/);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(link.getAttribute("href"), "/other/n/n2");
+  assert.equal(embeddedLink.getAttribute("href"), "/other/n/n2");
+  pane.stop();
+  child.root.fire("click", { ...click, composedPath: () => [embeddedLink] });
+  assert.equal(calls.length, 2);
+});
 function signedInHeader() {
   return '<header data-header-state="navbar"><nav aria-label="自分のコンテンツや通知"></nav>' +
     '<button><img src="https://assets.st-note.com' + account + '"></button></header>';

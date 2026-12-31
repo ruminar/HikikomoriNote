@@ -28,6 +28,7 @@
     let currentItem, viewedLikeAccount;
     let likeButtons = new Map();
     const likeMarks = new Map();
+    const cardFrames = new Map();
     let checkedEditorUrl, editorDeadline = 0, active = false;
     let navigationRevision = 0;
     const unsubscribeEditor = platform.onArticleListMagazineEditor?.(() => {
@@ -44,6 +45,8 @@
       pane?.remove();
       pane = undefined;
       likeMarks.clear();
+      for (const detach of cardFrames.values()) detach();
+      cardFrames.clear();
     }
     function reset() {
       revision++;
@@ -95,8 +98,64 @@
         navigate(saved === true);
       });
     }
+    function carryLinkCard(link, event) {
+      if (!snapshot || !article || !event.isTrusted || event.defaultPrevented || event.button !== 0 ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || link.hasAttribute("download") ||
+          (link.getAttribute("target") || link.ownerDocument.querySelector("base[target]")?.getAttribute("target"))?.toLowerCase() !== "_blank") return;
+      const target = link.href;
+      if (!articleList.articleUrl(target)) return;
+      const handoff = win.crypto.randomUUID(), original = link.getAttribute("href");
+      const marked = articleList.linkCardDestination(target, handoff);
+      const account = snapshot.magazineAccount ? noteUi.articleLikeAccount() : null;
+      if (snapshot.magazineAccount && account !== snapshot.magazineAccount) return;
+      // hrefだけを一時的に変え、既存の別タブ操作とログイン環境をそのまま使う。
+      void platform.articleList("stage-article-list-link-card", { pageUrl, target, handoff, account }).catch(() => {});
+      link.setAttribute("href", marked);
+      win.setTimeout(() => { if (link.getAttribute("href") === marked) link.setAttribute("href", original); }, 0);
+    }
+    function followLinkCard(link, event) {
+      if (!snapshot || !article) return;
+      const body = noteUi.currentArticleBody(article.articleId), card = link.closest("figure[embedded-service]");
+      if (!card || !body?.contains(card) || link.closest("figcaption, [" + owned + "]") ||
+          !["note", "external-article"].includes(card.getAttribute("embedded-service"))) return;
+      carryLinkCard(link, event);
+    }
+    function watchLinkCards(body) {
+      for (const [frame, detach] of cardFrames) {
+        if (body.contains(frame)) continue;
+        detach();
+        cardFrames.delete(frame);
+      }
+      for (const frame of body.querySelectorAll('iframe[class~="note-embed"]')) {
+        if (cardFrames.has(frame) || !frame.closest('figure[embedded-service="note"]')) continue;
+        let child;
+        const click = event => {
+          const link = event.composedPath().find(node => node?.tagName === "A");
+          if (link?.classList.contains("p-noteEmbed__link") && body.contains(frame) &&
+              new URL(child.URL).pathname === "/embed/notes/" + articleList.articleUrl(link.href)?.articleId) carryLinkCard(link, event);
+        };
+        const connect = () => {
+          child?.removeEventListener("click", click, true);
+          child = undefined;
+          try {
+            const embedded = frame.contentDocument;
+            if (!embedded) return;
+            const url = new URL(embedded.URL);
+            if (url.origin !== "https://note.com" || !/^\/embed\/notes\/n[a-zA-Z0-9]+$/.test(url.pathname)) return;
+            child = embedded;
+            child.addEventListener("click", click, true);
+          } catch { /* 未読込または別オリジンの埋め込みは通常のリンク操作を使う。 */ }
+        };
+        cardFrames.set(frame, () => {
+          frame.removeEventListener("load", connect);
+          child?.removeEventListener("click", click, true);
+        });
+        frame.addEventListener("load", connect);
+        connect();
+      }
+    }
     function clearHandoff() {
-      const handoff = articleList.magazineHandoff(pageUrl);
+      const handoff = articleList.magazineHandoff(pageUrl) ?? articleList.linkCardHandoff(pageUrl);
       if (!handoff) return;
       const previous = pageUrl;
       pageUrl = handoff.url;
@@ -299,7 +358,7 @@
         if (displayMode === "list") pane.querySelector("ul").scrollTop = scroll ?? 0;
       }
     }
-    function read(current, mayRetry) {
+    function read(current, retries) {
       account = noteUi.magazineAccount();
       const loadingDisplay = platform.loadArticleListDisplay?.().catch(() => undefined);
       const loadingList = platform.articleList("read-article-list", { pageUrl, arrival, account });
@@ -307,9 +366,9 @@
         if (current !== revision || win.location.href !== pageUrl) return;
         const next = result?.snapshot;
         // 先に本文側の要求が着いた場合に備え、対応一覧を起点とする場合だけ一度読み直す。
-        if (mayRetry && (!result || result.retry) && arrival.kind !== "history" &&
-            (articleList.sourceType(arrival.from) || articleList.magazineHandoff(pageUrl))) {
-          win.setTimeout(() => { if (current === revision && win.location.href === pageUrl) read(current, false); }, 150);
+        if (retries > 0 && (!result || result.retry) && arrival.kind !== "history" &&
+            (articleList.sourceType(arrival.from) || articleList.magazineHandoff(pageUrl) || articleList.linkCardHandoff(pageUrl))) {
+          win.setTimeout(() => { if (current === revision && win.location.href === pageUrl) read(current, retries - 1); }, 150);
           return;
         }
         watchAccount = Boolean(next?.magazineAccount || result?.waitForAccount);
@@ -323,6 +382,7 @@
         currentItem = next?.articles.find(item => item.articleId === article.articleId);
         const body = noteUi.currentArticleBody(article.articleId);
         if (snapshot && body) {
+          watchLinkCards(body);
           syncLike(body);
           layout(body);
         }
@@ -349,15 +409,16 @@
       if (!body) { clear(); return; }
       if (watchAccount && account !== noteUi.magazineAccount()) reset();
       if (snapshot) {
+        watchLinkCards(body);
         syncLike(body);
         layout(body);
       }
       if (requested) return;
       requested = true;
-      read(revision, true);
+      read(revision, articleList.linkCardHandoff(pageUrl) ? 3 : 1);
     }
     return {
-      stage, update, suspend: reset,
+      stage, followLinkCard, update, suspend: reset,
       stop() { reset(); navigationRevision++; active = false; unsubscribeEditor?.(); }
     };
   }

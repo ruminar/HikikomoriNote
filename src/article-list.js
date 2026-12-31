@@ -6,6 +6,7 @@
   const prefix = "article-list:";
   const handoffId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
   const handoffParameter = "hikikomori-note-article-list";
+  const linkCardParameter = handoffParameter + "-link";
 
   function noteUrl(value) {
     if (typeof value !== "string" || value.length > 8192) return null;
@@ -33,23 +34,25 @@
       return { articleId, url, userName: core.authorId(new URL(url).pathname.split("/")[1]) };
     } catch { return null; }
   }
-  function magazineDestination(value, id) {
+  function magazineDestination(value, id, parameter = handoffParameter) {
     const url = noteUrl(value);
     if (!url || !handoffId.test(id)) return value;
     const hash = url.hash.slice(1);
-    url.hash = (hash ? hash + "&" : "") + handoffParameter + "=" + id;
+    url.hash = (hash ? hash + "&" : "") + parameter + "=" + id;
     return url.href;
   }
-  function magazineHandoff(value) {
+  function magazineHandoff(value, expected = handoffParameter) {
     const url = noteUrl(value);
     if (!url) return null;
     const hash = url.hash.slice(1);
     const last = hash.lastIndexOf("&") + 1;
     const [parameter, id] = hash.slice(last).split("=");
-    if (parameter !== handoffParameter || !handoffId.test(id)) return null;
+    if (parameter !== expected || !handoffId.test(id)) return null;
     url.hash = last ? hash.slice(0, last - 1) : "";
     return { id, url: url.href };
   }
+  const linkCardDestination = (value, id) => magazineDestination(value, id, linkCardParameter);
+  const linkCardHandoff = value => magazineHandoff(value, linkCardParameter);
   function thumbnail(value) {
     if (typeof value !== "string" || value.length > 4096) return "";
     try {
@@ -67,7 +70,7 @@
   }
   const label = (value, length) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, length) : "";
 
-  function readSnapshot(value) {
+  function readSnapshot(value, fromStorage = false) {
     if (value?.schemaVersion !== 1 || !Array.isArray(value.articles) || !value.articles.length) return null;
     const sourceUrl = noteUrl(value.sourceUrl)?.href;
     const kind = sourceType(sourceUrl);
@@ -77,6 +80,7 @@
     const account = accountMarker(value.magazineAccount);
     if (value.magazineAccount && (!isMagazineSource(kind) || !account)) return null;
     const likeAccount = accountMarker(value.likeAccount);
+    const linkedArticle = fromStorage && account && articleUrl(value.linkedArticle)?.url;
     const magazineKey = kind === "magazine" ? core.pageKind(sourceUrl).magazineId : null;
     const articles = [], seen = new Set();
     for (const item of value.articles) {
@@ -92,12 +96,14 @@
     return {
       schemaVersion: 1, sourceUrl, sourceType: kind, sourceTitle: label(value.sourceTitle, 200),
       sourceHasMagazineEditLink: kind === "magazine" && value.sourceHasMagazineEditLink === true,
-      ...(account && { magazineAccount: account }), ...(likeAccount && { likeAccount }), articles
+      ...(account && { magazineAccount: account }), ...(likeAccount && { likeAccount }),
+      ...(linkedArticle && { linkedArticle }), articles
     };
   }
   function hasMagazineAccess(snapshot, page, account) {
     if (!snapshot?.magazineAccount) return true;
     if (account !== snapshot.magazineAccount) return false;
+    if (page.url === snapshot.linkedArticle) return true;
     if (snapshot.sourceType === "creator-magazines") return snapshot.articles.some(item => item.url === page.url);
     const key = core.pageKind(snapshot.sourceUrl).magazineId;
     return new URL(page.url).searchParams.get("magazine_key") === key;
@@ -126,8 +132,24 @@
       return next.finally(() => { if (queues.get(tabId) === next) queues.delete(tabId); });
     }
     const key = (tabId, suffix) => prefix + tabId + ":" + suffix;
+    const linksKey = prefix + "link-cards";
+    function useLinkCards(operation) {
+      return enqueue(linksKey, async () => {
+        const saved = (await port.getArticleList([linksKey]))[linksKey] ?? [];
+        const entries = saved.filter(entry => Date.now() - entry.time <= lifetime);
+        const result = operation(entries);
+        if (entries.length !== saved.length || entries.some((entry, index) => entry !== saved[index])) {
+          if (entries.length) await port.setArticleList(linksKey, entries.slice(-8));
+          else await port.removeArticleList([linksKey]);
+        }
+        return result;
+      });
+    }
     port.onArticleListTabRemoved(tabId => {
       void enqueue(tabId, () => port.removeArticleList(["snapshot", "pending", "editor"].map(suffix => key(tabId, suffix)))).catch(() => {});
+      void useLinkCards(entries => {
+        for (let i = entries.length - 1; i >= 0; i--) if (entries[i].tabId === tabId) entries.splice(i, 1);
+      }).catch(() => {});
     });
     async function handle(tabId, sender, type, patch) {
       const pageUrl = noteUrl(patch?.pageUrl)?.href;
@@ -165,13 +187,24 @@
       if (!page || (tab.url !== pageUrl && !(updatingLike && sender.url === pageUrl))) return null;
       const values = await port.getArticleList([snapshotKey, pendingKey]);
       const stored = values[snapshotKey];
-      let snapshot = readSnapshot(stored);
+      let snapshot = readSnapshot(stored, true);
       if (stored && !snapshot) await port.removeArticleList([snapshotKey]);
       const account = patch.account === "guest" ? "guest" : accountMarker(patch.account);
       if (snapshot?.magazineAccount && account && account !== snapshot.magazineAccount) {
-        if (updatingLike) return false;
+        if (updatingLike || type === "stage-article-list-link-card") return false;
         await port.removeArticleList([snapshotKey]);
         snapshot = null;
+      }
+      if (type === "stage-article-list-link-card") {
+        const target = articleUrl(patch.target);
+        if (!target || !handoffId.test(patch.handoff) || !snapshot || !hasMagazineAccess(snapshot, page, account)) return false;
+        return useLinkCards(entries => {
+          entries.push({
+            id: patch.handoff, target: target.url, time: Date.now(), tabId,
+            incognito: tab.incognito, cookieStoreId: tab.cookieStoreId, snapshot
+          });
+          return true;
+        });
       }
       if (updatingLike) {
         if (!account || account === "guest" || typeof patch.liked !== "boolean" || snapshot?.sourceUrl !== patch.sourceUrl ||
@@ -193,6 +226,28 @@
         return port.openArticleListMagazine(tab, snapshot.sourceUrl, async targetTab => {
           await port.setArticleList(key(targetTab, "editor"), { url: snapshot.sourceUrl, time: Date.now() });
         });
+      }
+      const handoff = patch.arrival?.kind === "link" && linkCardHandoff(pageUrl);
+      if (handoff) {
+        const transfer = await useLinkCards(entries => {
+          const index = entries.findIndex(entry => entry.id === handoff.id && entry.target === page.url &&
+            entry.tabId !== tabId && entry.incognito === tab.incognito && entry.cookieStoreId === tab.cookieStoreId);
+          if (index < 0) return null;
+          const candidate = readSnapshot(entries[index].snapshot, true);
+          if (candidate?.magazineAccount && !account) return { waitForAccount: true };
+          entries.splice(index, 1);
+          if (!candidate || (candidate.magazineAccount && candidate.magazineAccount !== account)) return { rejected: true };
+          if (candidate.magazineAccount) candidate.linkedArticle = page.url;
+          return { snapshot: candidate };
+        });
+        if (transfer?.waitForAccount) return { snapshot: null, waitForAccount: true };
+        if (transfer?.snapshot) {
+          try {
+            await port.setArticleList(snapshotKey, transfer.snapshot);
+            return { snapshot: transfer.snapshot };
+          } catch { return { snapshot: null }; }
+        }
+        if (transfer?.rejected) return { snapshot: null };
       }
       const pending = values[pendingKey];
       const consumed = pending && (Date.now() - pending.time > lifetime || pending.time <= patch.arrival?.time || patch.arrival?.kind === "history");
@@ -217,6 +272,7 @@
   }
 
   globalThis.HikikomoriNoteArticleList = Object.freeze({
-    sourceType, isMagazineSource, articleUrl, thumbnail, accountMarker, magazineDestination, magazineHandoff, createStore
+    sourceType, isMagazineSource, articleUrl, thumbnail, accountMarker, magazineDestination, magazineHandoff,
+    linkCardDestination, linkCardHandoff, createStore
   });
 })();
