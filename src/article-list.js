@@ -76,6 +76,7 @@
     if (kind === "magazine" && /[?#]/.test(sourceUrl)) return null;
     const account = accountMarker(value.magazineAccount);
     if (value.magazineAccount && (!isMagazineSource(kind) || !account)) return null;
+    const likeAccount = accountMarker(value.likeAccount);
     const magazineKey = kind === "magazine" ? core.pageKind(sourceUrl).magazineId : null;
     const articles = [], seen = new Set();
     for (const item of value.articles) {
@@ -83,12 +84,15 @@
       if (!article || item.articleId !== article.articleId || !title || seen.has(article.articleId)) return null;
       if (magazineKey && new URL(article.url).searchParams.get("magazine_key") !== magazineKey) return null;
       seen.add(article.articleId);
-      articles.push({ ...article, title, authorName: label(item.authorName, 200), thumbnailUrl: thumbnail(item.thumbnailUrl) });
+      articles.push({
+        ...article, title, authorName: label(item.authorName, 200), thumbnailUrl: thumbnail(item.thumbnailUrl),
+        ...(likeAccount && typeof item.liked === "boolean" && { liked: item.liked })
+      });
     }
     return {
       schemaVersion: 1, sourceUrl, sourceType: kind, sourceTitle: label(value.sourceTitle, 200),
       sourceHasMagazineEditLink: kind === "magazine" && value.sourceHasMagazineEditLink === true,
-      ...(account && { magazineAccount: account }), articles
+      ...(account && { magazineAccount: account }), ...(likeAccount && { likeAccount }), articles
     };
   }
   function hasMagazineAccess(snapshot, page, account) {
@@ -156,15 +160,33 @@
         return false;
       }
       const page = articleUrl(pageUrl);
-      if (!page || tab.url !== pageUrl) return null;
+      const updatingLike = type === "update-article-list-like";
+      // スキの直後に別の記事を開いても、送信元の記事URLを照合する。
+      if (!page || (tab.url !== pageUrl && !(updatingLike && sender.url === pageUrl))) return null;
       const values = await port.getArticleList([snapshotKey, pendingKey]);
       const stored = values[snapshotKey];
       let snapshot = readSnapshot(stored);
       if (stored && !snapshot) await port.removeArticleList([snapshotKey]);
       const account = patch.account === "guest" ? "guest" : accountMarker(patch.account);
       if (snapshot?.magazineAccount && account && account !== snapshot.magazineAccount) {
+        if (updatingLike) return false;
         await port.removeArticleList([snapshotKey]);
         snapshot = null;
+      }
+      if (updatingLike) {
+        if (!account || account === "guest" || typeof patch.liked !== "boolean" || snapshot?.sourceUrl !== patch.sourceUrl ||
+            !hasMagazineAccess(snapshot, page, account)) return false;
+        const item = snapshot?.articles.find(article => article.articleId === page.articleId);
+        if (!item) return false;
+        if (snapshot.likeAccount !== account) {
+          for (const article of snapshot.articles) delete article.liked;
+          snapshot.likeAccount = account;
+        }
+        if (item.liked !== patch.liked) {
+          item.liked = patch.liked;
+          await port.setArticleList(snapshotKey, snapshot);
+        }
+        return true;
       }
       if (type === "open-article-list-magazine") {
         if (!snapshot?.sourceHasMagazineEditLink || !hasMagazineAccess(snapshot, page, account)) return null;

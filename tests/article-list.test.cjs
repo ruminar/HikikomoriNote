@@ -161,6 +161,103 @@ function card(id, author = "writer", extra = "", linkSuffix = "") {
   return '<div class="grid-rows-subgrid"><div><a class="absolute inset-0" href="/' +
     author + '/n/' + id + linkSuffix + '"></a><h3></h3>' + extra + '</div></div>';
 }
+function signedInHeader() {
+  return '<header data-header-state="navbar"><nav aria-label="自分のコンテンツや通知"></nav>' +
+    '<button><img src="https://assets.st-note.com' + account + '"></button></header>';
+}
+function nativeLike(id, liked) {
+  return '<button type="button" id="' + id + '" aria-pressed="' + liked + '">' +
+    '<svg data-id="Icon" role="img" aria-label="' + (liked ? "スキを取り消す" : "スキ") + '"></svg></button>';
+}
+
+test("カードからスキ済み・未スキを取得し、カウントのみ・未ログインは状態不明にする", () => {
+  const { context, doc, ui } = domFixture(signedInHeader() + '<main>' + card("n1") +
+    card("n1", "writer", nativeLike("liked", true)) + card("n2", "other", nativeLike("unliked", false)) +
+    card("n3", "writer", '<svg aria-label="スキの数"></svg>') + '</main>');
+  doc.querySelectorAll("h3").forEach(heading => { heading.textContent = "記事"; });
+  const settings = context.HikikomoriNote.readSettings({ enabled: true });
+  const capture = () => ui.captureArticleList(doc.querySelector("main").querySelector("a[href]"), settings, timeline).snapshot;
+  const state = capture();
+  assert.equal(state.likeAccount, account);
+  assert.deepEqual(Array.from(state.articles, item => item.liked), [true, false, undefined]);
+  doc.querySelector("header").remove();
+  assert.deepEqual(Array.from(capture().articles, item => item.liked), [undefined, undefined, undefined]);
+});
+
+test("右一覧の対象記事だけ本文のスキを保持し、別アカウントの状態を引き継がない", async () => {
+  const f = background(), list = snapshot(timeline, "timeline", first);
+  list.likeAccount = account;
+  list.articles.push({ articleId: "n2", url: second, title: "二番目", liked: true });
+  await f.stage(timeline, first, list);
+  await f.read(first, "link", timeline, 1, account);
+  const update = (patch = {}, tab = 1) => f.send("update-article-list-like", {
+    pageUrl: first, sourceUrl: timeline, account, liked: true, ...patch
+  }, tab);
+  assert.equal(await update({ sourceUrl: search }), false);
+  assert.equal(await update({ liked: "true" }), false);
+  assert.equal(await update({ account: "guest" }), false);
+  assert.equal(await update({}, 2), false);
+  assert.equal(await update(), true);
+  assert.deepEqual(Array.from((await f.read(second, "history", first)).snapshot.articles, item => item.liked), [true, true]);
+  f.tabs.set(1, first);
+  assert.equal(await update({ liked: false }), true);
+  assert.deepEqual(Array.from((await f.read(first, "history", second)).snapshot.articles, item => item.liked), [false, true]);
+  assert.equal(await update({ account: account.replace("_test", "_other") }), true);
+  assert.deepEqual(Array.from((await f.read(first, "history", second)).snapshot.articles, item => item.liked), [true, undefined]);
+});
+
+test("本文と右下の純正ハートを同じ行に反映し、スクロールと既存のリンクを維持する", async () => {
+  const { context, doc, win, ui } = domFixture(signedInHeader() +
+    '<article id="note-article"><div data-note-key="n1"><div id="note-body" data-name="body">' + nativeLike("embedded", true) +
+    '</div><div data-comment-id="1">' + nativeLike("comment", true) + '</div>' + nativeLike("inline", false) + '</div></article>' +
+    '<div class="fixed right-4 bottom-0" hidden>' + nativeLike("fixed", false) +
+    '<button aria-label="記事を追加"></button><button aria-label="シェア"></button></div>');
+  doc.documentElement.clientWidth = 1440;
+  doc.querySelector('[id="note-body"]').getBoundingClientRect = () => ({ width: 620, right: 890 });
+  const list = snapshot(timeline, "timeline", first);
+  list.likeAccount = account;
+  list.articles[0].userName = "writer";
+  list.articles[0].liked = false;
+  list.articles.push({ articleId: "n2", url: second, title: "二番目", userName: "other" });
+  const requests = [];
+  const pane = context.HikikomoriNoteArticleListPane.create(doc, win, {
+    async articleList(type, patch) {
+      requests.push({ type, ...patch });
+      if (type === "read-article-list") return { snapshot: list };
+      return true;
+    }
+  }, ui);
+  pane.update(true, first);
+  await settle();
+  const menu = doc.querySelector("aside").querySelector("ul"), link = menu.querySelector("a"), other = menu.querySelectorAll("a")[1];
+  const mark = element => element.querySelector('[class~="hikikomori-note-article-list-like"]');
+  assert.equal(mark(link).textContent, "♡");
+  assert.equal(mark(other).textContent, "");
+  assert.ok(mark(link).parentElement.querySelector("small"));
+  menu.scrollTop = 75;
+  doc.getElementById("inline").setAttribute("aria-pressed", "true");
+  pane.update(true, first);
+  assert.equal(mark(link).textContent, "♥");
+  assert.equal(mark(link).getAttribute("aria-label"), "スキ済み");
+  assert.equal(menu.scrollTop, 75);
+  assert.equal(menu.querySelector("a"), link);
+  const fixed = doc.getElementById("fixed");
+  fixed.setAttribute("aria-pressed", "true");
+  fixed.parentElement.hidden = false;
+  pane.update(true, first);
+  assert.equal(mark(link).textContent, "♥");
+  fixed.setAttribute("aria-pressed", "false");
+  pane.update(true, first);
+  pane.update(true, first);
+  assert.equal(mark(link).textContent, "♡");
+  assert.deepEqual(requests.slice(1).map(request => [request.type, request.liked]), [
+    ["update-article-list-like", true], ["update-article-list-like", false]
+  ]);
+  doc.querySelector("header").remove();
+  pane.update(true, first);
+  assert.equal(mark(link).textContent, "");
+  assert.equal(requests.length, 3);
+});
 
 test("クリエイターのマガジン一覧からは同じ収録枠の表示済みカードを取り込み、元のURLを保つ", () => {
   const preview = (key, ids) => '<section><div><h2><a href="/writer/m/' + key + '"></a></h2></div>' +

@@ -31,18 +31,18 @@
         }));
     });
   }
+  function isNoteLikeButton(button) {
+    return button?.tagName === "BUTTON" && button.getAttribute("type") === "button" &&
+      ["true", "false"].includes(button.getAttribute("aria-pressed")) &&
+      [...button.querySelectorAll("svg[aria-label]")].some(svg =>
+        ["スキ", "スキを取り消す"].includes(svg.getAttribute("aria-label")) && svg.getAttribute("role") === "img" && svg.getAttribute("data-id") === "Icon");
+  }
   // 数字・ハートの外見だけで判定せず、確認済みの操作部品／埋め込みカードを照合する。
   function createLikeVisibility(doc) {
     let dirty = true, activeBefore = false;
     const targets = new Map(), frameStyles = new Map();
     const numeric = value => /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?:万|億|[kKmM])?$/.test(value.trim());
     const interactive = 'button, a, input, select, textarea, [role="button"], [role="link"], [tabindex], [onclick], [contenteditable]';
-    function likeButton(button) {
-      return button?.tagName === "BUTTON" && button.getAttribute("type") === "button" &&
-        ["true", "false"].includes(button.getAttribute("aria-pressed")) &&
-        [...button.querySelectorAll("svg[aria-label]")].some(svg =>
-          ["スキ", "スキを取り消す"].includes(svg.getAttribute("aria-label")) && svg.getAttribute("role") === "img" && svg.getAttribute("data-id") === "Icon");
-    }
     function scan(document, questionBox = false) {
       const next = new Set();
       for (const count of document.querySelectorAll('button[aria-label]')) {
@@ -53,7 +53,7 @@
         if (!label.endsWith(suffix) || !numeric(label.slice(0, -suffix.length))) continue;
         const group = count.parentElement;
         if (!group || !["flex", "items-center", "justify-center"].every(c => group.classList.contains(c)) || group.children.length !== 2) continue;
-        const buttons = [...group.querySelectorAll("button")].filter(likeButton);
+        const buttons = [...group.querySelectorAll("button")].filter(isNoteLikeButton);
         if (buttons.length === 1 && !count.contains(buttons[0])) next.add(count);
       }
       for (const icon of document.querySelectorAll('svg[aria-label="スキの数"]')) {
@@ -780,19 +780,24 @@
       control.click();
       return true;
     }
-    function magazineAccount() {
+    function magazineAccount(includeHidden = false) {
       const list = globalThis.HikikomoriNoteArticleList, accounts = new Set();
+      const available = includeHidden ? element => !element.closest(`[${owned}]`) : guestHeaderVisible;
       for (const header of doc.querySelectorAll("header")) {
         if (!isOfficialNavbar(header) || header.closest("article") || header.closest("[" + owned + "]")) continue;
-        if (![...header.querySelectorAll('nav[aria-label="自分のコンテンツや通知"]')].some(guestHeaderVisible)) continue;
+        if (![...header.querySelectorAll('nav[aria-label="自分のコンテンツや通知"]')].some(available)) continue;
         for (const image of header.querySelectorAll("img")) {
-          if (!image.closest('button, [data-name="avatar"]') || !guestHeaderVisible(image)) continue;
+          if (!image.closest('button, [data-name="avatar"]') || !available(image)) continue;
           const account = list.accountMarker(image.getAttribute("src"));
           if (account) accounts.add(account);
         }
       }
       if (accounts.size === 1) return [...accounts][0];
       return hasGuestHeader() ? "guest" : null;
+    }
+    function articleLikeAccount() {
+      // 本文のスクロールで純正ナビバーが隠れていても、同じヘッダーのアカウントを照合する。
+      return globalThis.HikikomoriNoteArticleList.accountMarker(magazineAccount() ?? magazineAccount(true));
     }
     function articleFavoriteOwner() {
       try {
@@ -1490,6 +1495,7 @@
       const scopes = preview ? [preview.row] : sourceType === "search" ? searchResultGrids(url, true) : [...doc.querySelectorAll("main")];
       if (!scopes.some(scope => scope.contains(link))) return null;
       const candidates = new Map(), sourcePage = core.pageKind(url);
+      const likeAccount = magazine?.account ?? articleLikeAccount();
       let selected;
       for (const scope of scopes) {
         for (const anchor of scope.querySelectorAll("a[href]")) {
@@ -1507,13 +1513,19 @@
           if (rule?.action === "hide" && !core.isSelf(settings, article.userName)) continue;
           if (settings.hidePaidArticles && !isAllowedCard(card, anchor, settings) && hasPaidArticleIndicator(content)) continue;
           if (anchor === link) selected = article;
-          if (candidates.has(article.articleId)) continue;
+          const heart = likeAccount && [...card.querySelectorAll("button[aria-pressed]")].find(isNoteLikeButton);
+          const liked = heart ? heart.getAttribute("aria-pressed") === "true" : undefined;
+          const previous = candidates.get(article.articleId);
+          if (previous) {
+            if (previous.liked === undefined && liked !== undefined) previous.liked = liked;
+            continue;
+          }
           const author = [...card.querySelectorAll('a[data-name="avatar"]')].find(avatar => {
             try { return core.authorId(avatar.href).toLowerCase() === article.userName.toLowerCase(); } catch { return false; }
           });
           const authorName = author?.getAttribute("aria-label")?.replace(/のプロフィールへのリンク$/, "") || author?.querySelector("img")?.alt;
           const cover = [...card.querySelectorAll("img")].find(image => !image.closest('[data-name="avatar"]') && Number(image.getAttribute("width")) >= 100);
-          candidates.set(article.articleId, { ...article, title, authorName, thumbnailUrl: list.thumbnail(cover?.src) });
+          candidates.set(article.articleId, { ...article, title, authorName, thumbnailUrl: list.thumbnail(cover?.src), liked });
         }
       }
       if (!selected) return null;
@@ -1525,7 +1537,8 @@
         snapshot: {
           schemaVersion: 1, sourceUrl: url, sourceType, sourceTitle,
           sourceHasMagazineEditLink: magazine?.editable === true,
-          ...(magazine?.account && { magazineAccount: magazine.account }), articles: [...candidates.values()]
+          ...(magazine?.account && { magazineAccount: magazine.account }),
+          ...(likeAccount && { likeAccount }), articles: [...candidates.values()]
         }
       };
     }
@@ -1801,6 +1814,19 @@
       const body = bodies?.length === 1 ? bodies[0] : null, region = body?.closest('[data-note-key]');
       return body?.getAttribute("data-name") === "body" && article.contains(region) &&
         region?.getAttribute("data-note-key") === articleId && visible(body) ? body : null;
+    }
+    function currentArticleLikeButtons(body) {
+      // 右下の公式操作バーは article の外に描画される。
+      const bar = [...doc.querySelectorAll('div[class~="fixed"]')].find(element =>
+        hasClasses(element, ["bottom-0", "right-4"]) && !element.closest(`article, [${owned}]`) && guestHeaderVisible(element) &&
+        element.querySelector('[aria-label="記事を追加"]') && element.querySelector('[aria-label="シェア"]'));
+      const region = body.closest("[data-note-key]");
+      const footer = [...region.closest("article").children].find(element => element.tagName === "FOOTER");
+      const inline = [...region.querySelectorAll("button[aria-pressed]")].filter(button =>
+        !body.contains(button) && button.closest("[data-note-key]") === region);
+      return [...inline, ...(footer?.querySelectorAll("button[aria-pressed]") ?? []),
+        ...(bar?.querySelectorAll("button[aria-pressed]") ?? [])].filter(button =>
+        isNoteLikeButton(button) && !button.closest(`[data-comment-id], aside, [role="dialog"], [${owned}]`));
     }
     function articleAdjacentSource(url) {
       try {
@@ -2741,7 +2767,8 @@
       pruneProfileLayout();
     }
     return Object.freeze({
-      update, prepareSidebar, captureArticleList, currentArticleBody, magazineAccount, openMagazineEditor,
+      update, prepareSidebar, captureArticleList, currentArticleBody, currentArticleLikeButtons, articleLikeAccount,
+      magazineAccount, openMagazineEditor,
       invalidatePaidCards() {
         accountMenuDirty = true;
         notificationTitlesDirty = true;

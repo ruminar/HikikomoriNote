@@ -391,8 +391,12 @@ form[data-hikikomori-note-search-clear-layout] > [data-name="Field"] { flex: 1; 
   font-weight: bold;
 }
 .hikikomori-note-article-list :is(a, button):focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
-.hikikomori-note-article-list li a > span { min-width: 0; }
-.hikikomori-note-article-list li a > span > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.hikikomori-note-article-list li a > span { flex: 1; min-width: 0; }
+.hikikomori-note-article-list-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.hikikomori-note-article-list-like-row { display: flex; align-items: baseline; gap: 4px; }
+.hikikomori-note-article-list-like-row > .hikikomori-note-article-list-title { flex: 1; min-width: 0; }
+.hikikomori-note-article-list-like { flex: 0 0 1em; color: var(--color-text-secondary, inherit); font: 12px/1 "Segoe UI Symbol", sans-serif; text-align: center; }
+.hikikomori-note-article-list-like[data-liked="true"] { color: var(--color-text-like, #e25a78); }
 .hikikomori-note-article-list img { flex: 0 0 52px; width: 52px; height: 30px; object-fit: cover; border-radius: 4px; }
 .hikikomori-note-article-list small { display: block; color: var(--color-text-secondary, inherit); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media print { .hikikomori-note-article-list { display: none !important; } }

@@ -19,6 +19,9 @@
     let requested = false, snapshot, pane, scroll, revision = 0;
     let editPending = false;
     let account, watchAccount = false;
+    let currentItem, viewedLikeAccount;
+    let likeButtons = new Map();
+    const likeMarks = new Map();
     let checkedEditorUrl, editorDeadline = 0, active = false;
     let navigationRevision = 0;
     const unsubscribeEditor = platform.onArticleListMagazineEditor?.(() => {
@@ -31,11 +34,15 @@
       if (pane && !pane.hidden) scroll = pane.querySelector("ul").scrollTop;
       pane?.remove();
       pane = undefined;
+      likeMarks.clear();
     }
     function reset() {
       revision++;
       clear();
       snapshot = undefined;
+      currentItem = undefined;
+      viewedLikeAccount = undefined;
+      likeButtons.clear();
       requested = false;
       watchAccount = false;
     }
@@ -111,6 +118,52 @@
       } catch { status.textContent = "マガジンを開けませんでした。"; }
       finally { editPending = false; button.disabled = false; }
     }
+    function paintLike(item) {
+      const mark = likeMarks.get(item.articleId);
+      if (!mark) return;
+      const liked = viewedLikeAccount && snapshot.likeAccount === viewedLikeAccount ? item.liked : undefined;
+      if (liked === undefined) {
+        mark.textContent = "";
+        mark.removeAttribute("data-liked");
+        mark.removeAttribute("role");
+        mark.removeAttribute("aria-label");
+        mark.removeAttribute("title");
+      } else {
+        const label = liked ? "スキ済み" : "未スキ";
+        mark.textContent = liked ? "♥" : "♡";
+        mark.setAttribute("data-liked", String(liked));
+        mark.setAttribute("role", "img");
+        mark.setAttribute("aria-label", label);
+        mark.title = label;
+      }
+    }
+    function syncLike(body) {
+      const profile = noteUi.articleLikeAccount();
+      if (profile !== viewedLikeAccount) {
+        viewedLikeAccount = profile;
+        likeButtons.clear();
+        for (const item of snapshot.articles) paintLike(item);
+      }
+      if (!profile || !currentItem) return;
+      const buttons = noteUi.currentArticleLikeButtons(body);
+      const states = new Map(buttons.map(button => [button, button.getAttribute("aria-pressed") === "true"]));
+      const changed = [...states].find(([button, liked]) => likeButtons.has(button) && likeButtons.get(button) !== liked);
+      // 追従バーの表示や差し替えだけで、本文側で観測済みのスキ状態を戻さない。
+      const hasPreviousButton = buttons.some(button => likeButtons.has(button));
+      const liked = changed ? changed[1] : hasPreviousButton ? undefined : states.values().next().value;
+      likeButtons = states;
+      if (typeof liked !== "boolean") return;
+      if (snapshot.likeAccount !== profile) {
+        for (const item of snapshot.articles) delete item.liked;
+        snapshot.likeAccount = profile;
+      }
+      if (currentItem.liked === liked) return;
+      currentItem.liked = liked;
+      paintLike(currentItem);
+      void platform.articleList("update-article-list-like", {
+        pageUrl, sourceUrl: snapshot.sourceUrl, account: profile, liked
+      }).catch(() => {});
+    }
     function render(width) {
       const aside = doc.createElement("aside");
       aside.setAttribute(owned, "");
@@ -149,14 +202,24 @@
           link.append(img);
         }
         const text = doc.createElement("span"), title = doc.createElement("span");
+        title.className = "hikikomori-note-article-list-title";
         title.textContent = item.title;
         title.title = item.title;
-        text.append(title);
-        if (!oneAuthor) {
+        const likeRow = doc.createElement("span"), heart = doc.createElement("span");
+        likeRow.className = "hikikomori-note-article-list-like-row";
+        heart.className = "hikikomori-note-article-list-like";
+        if (oneAuthor) {
+          likeRow.append(title);
+        } else {
           const author = doc.createElement("small");
           author.textContent = item.authorName || "@" + item.userName;
-          text.append(author);
+          text.append(title);
+          likeRow.append(author);
         }
+        likeRow.append(heart);
+        text.append(likeRow);
+        likeMarks.set(item.articleId, heart);
+        paintLike(item);
         link.append(text);
         row.append(link);
         list.append(row);
@@ -207,8 +270,12 @@
         }
         if (!result?.waitForAccount) clearHandoff();
         snapshot = next;
+        currentItem = next?.articles.find(item => item.articleId === article.articleId);
         const body = noteUi.currentArticleBody(article.articleId);
-        if (snapshot && body) layout(body);
+        if (snapshot && body) {
+          syncLike(body);
+          layout(body);
+        }
       }).catch(() => {});
     }
     function checkMagazineEditor() {
@@ -231,7 +298,10 @@
       const body = noteUi.currentArticleBody(article.articleId);
       if (!body) { clear(); return; }
       if (watchAccount && account !== noteUi.magazineAccount()) reset();
-      if (snapshot) layout(body);
+      if (snapshot) {
+        syncLike(body);
+        layout(body);
+      }
       if (requested) return;
       requested = true;
       read(revision, true);
