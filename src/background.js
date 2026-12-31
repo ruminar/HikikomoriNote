@@ -26,7 +26,7 @@ port.onAction(() => {
 });
 // note上はグループ選択と表示中のタグ・作者の登録。設定変更・削除・並べ替えは専用ホームに限定。
 port.onMessage((message, sender, respond) => {
-  if (articleList && ["stage-article-list", "read-article-list", "open-article-list-magazine"].includes(message?.type)) {
+  if (articleList && ["stage-article-list", "read-article-list", "open-article-list-magazine", "take-article-list-magazine-editor"].includes(message?.type)) {
     if (!port.isNoteSender(sender)) return false;
     void articleList(message, sender).then(settings => respond({ ok: true, settings }), () => respond({ ok: false }));
     return true;

@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { randomUUID } = require("node:crypto");
 const { documentFromHtml } = require("./helpers/dom.cjs");
 
 const note = "https://note.com";
@@ -12,6 +13,7 @@ const search = note + "/search?q=tag&context=note&sort=new";
 const magazine = note + "/writer/m/m123";
 const first = note + "/writer/n/n1";
 const second = note + "/other/n/n2";
+const account = "/production/uploads/images/1234/profile_test.png";
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 function modules() {
@@ -40,17 +42,21 @@ function background() {
       data.set(key, structuredClone(value));
     },
     removeArticleList: async keys => { for (const key of keys) data.delete(key); },
-    openArticleListMagazine: async (tab, url) => { opened.push([tab.id, url]); }
+    openArticleListMagazine: async (tab, url, prepare) => {
+      opened.push([tab.id, url]);
+      tabs.set(3, url);
+      await prepare(3);
+    }
   };
   const handle = context.HikikomoriNoteArticleList.createStore(port);
   const send = (type, patch, tabId = 1) => handle({ type, patch }, { tab: { id: tabId } });
   const stage = (pageUrl, target, list, extra = {}) => send("stage-article-list", {
     pageUrl, target, snapshot: list, time: Date.now() - 10, documentId: "source-document", ...extra
   });
-  const read = (pageUrl, kind, from, tabId = 1) => {
+  const read = (pageUrl, kind, from, tabId = 1, profile = null) => {
     tabs.set(tabId, pageUrl);
     return send("read-article-list", {
-      pageUrl, arrival: { kind, from, time: Date.now(), documentId: kind === "spa" ? "source-document" : "article-document" }
+      pageUrl, account: profile, arrival: { kind, from, time: Date.now(), documentId: kind === "spa" ? "source-document" : "article-document" }
     }, tabId);
   };
   return { stage, read, send, data, tabs, opened, remove, delay: promise => { delay = promise; }, failSnapshot: () => { failSnapshot = true; } };
@@ -110,8 +116,26 @@ test("公開マガジンで編集リンクを記録した場合だけ、保存�
   assert.equal((await f.read(target, "link", magazine)).snapshot.sourceHasMagazineEditLink, true);
   await f.send("open-article-list-magazine", { pageUrl: target, url: "https://example.com/" });
   assert.deepEqual(f.opened, [[1, magazine]]);
+  f.tabs.set(2, magazine);
+  assert.equal(await f.send("take-article-list-magazine-editor", { pageUrl: magazine }, 2), null);
+  assert.ok(await f.send("take-article-list-magazine-editor", { pageUrl: magazine }, 3) > Date.now());
+  assert.equal(await f.send("take-article-list-magazine-editor", { pageUrl: magazine }, 3), null);
   await f.send("open-article-list-magazine", { pageUrl: first });
   assert.equal(f.opened.length, 1);
+});
+
+test("非公開マガジンは本文で同じマガジンキーとアカウントを確認するまで表示せず、切替時に破棄する", async () => {
+  const f = background(), target = first + "?magazine_key=m123";
+  f.tabs.set(1, magazine);
+  await f.stage(magazine, target, { ...snapshot(magazine, "magazine", target, true), magazineAccount: account });
+  const waiting = await f.read(target, "link", magazine);
+  assert.equal(waiting.snapshot, null);
+  assert.equal(waiting.waitForAccount, true);
+  assert.equal((await f.read(target, "link", magazine, 1, account)).snapshot.sourceUrl, magazine);
+  assert.equal((await f.read(first, "spa", target, 1, account)).snapshot, null);
+  assert.equal((await f.read(target, "history", "", 2, account)).snapshot, null);
+  assert.equal((await f.read(target, "history", "", 1, "/production/uploads/images/5678/profile_other.png")).snapshot, null);
+  assert.equal((await f.read(target, "history", "", 1, account)).snapshot, null);
 });
 
 function domFixture(html) {
@@ -121,8 +145,8 @@ function domFixture(html) {
   doc.title = "一覧";
   const win = {
     getComputedStyle: () => ({ display: "block", visibility: "visible" }),
-    crypto: { randomUUID: () => "document" }, location: { href: first },
-    performance: { getEntriesByType: () => [{ type: "navigate" }], timeOrigin: Date.now() }, setTimeout
+    crypto: { randomUUID }, location: { href: first },
+    performance: { getEntriesByType: () => [{ type: "navigate" }], timeOrigin: Date.now() }, setTimeout, clearTimeout
   };
   const create = doc.createElement;
   doc.createElement = function (tag) {
@@ -184,6 +208,134 @@ test("公開マガジンの実DOMに合わせ、aria-labelのないカードと�
   assert.equal(ui.captureArticleList(link, settings, magazine), null);
   script.textContent = "";
   assert.equal(ui.captureArticleList(link, settings, magazine), null);
+});
+
+test("非公開マガジンの純正操作を本文一覧の横の操作欄から見つけ、開いているダイアログはそのままにする", () => {
+  const { context, doc, ui } = domFixture(
+    '<header data-header-state="navbar"><nav aria-label="自分のコンテンツや通知"></nav><button><img src="https://assets.st-note.com' +
+    account + '?width=64"></button></header><script></script><main><div><div class="flex flex-col gap-4 px-4 md:row-span-2">' +
+    '<h1></h1></div><a href="/writer" aria-label="作者のクリエイターページへ"></a></div>' +
+    '<nav><a data-id="NavigationItem" href="/writer/m/m123"></a></nav>' +
+    '<div><button id="edit" type="button"></button></div>' + card("n1", "writer", "", "?magazine_key=m123") + '</main>'
+  );
+  doc.querySelector("h1").textContent = "非公開マガジン";
+  doc.querySelector("h3").textContent = "記事";
+  doc.querySelector("script").textContent = JSON.stringify(JSON.stringify({ magazine: { id: 123, key: "m123", status: "private" } }));
+  const control = doc.getElementById("edit"), link = doc.querySelector('a[class~="inset-0"]');
+  control.textContent = "並び替え・削除";
+  let openings = 0;
+  control.click = () => { openings++; control.setAttribute("aria-expanded", "true"); };
+  const settings = context.HikikomoriNote.readSettings({ enabled: true });
+  assert.equal(ui.captureArticleList(link, settings, magazine).snapshot.magazineAccount, account);
+  assert.equal(ui.openMagazineEditor(magazine.replace("m123", "m456")), false);
+  assert.equal(ui.openMagazineEditor(magazine), true);
+  assert.equal(ui.openMagazineEditor(magazine), true);
+  assert.equal(openings, 1);
+  doc.querySelector("header").remove();
+  assert.equal(ui.captureArticleList(link, settings, magazine), null);
+});
+
+test("別タブの編集要求は公式操作の表示を待ち、DOM更新で二度開かない", async () => {
+  const { context, doc, win, ui } = domFixture(
+    '<main><div><div class="flex flex-col gap-4 px-4 md:row-span-2"><h1></h1></div>' +
+    '<a href="/writer" aria-label="作者のクリエイターページへ"></a></div>' +
+    '<nav><a data-id="NavigationItem" href="/writer/m/m123"></a></nav></main>'
+  );
+  win.location.href = magazine;
+  let requests = 0, openings = 0;
+  const pane = context.HikikomoriNoteArticleListPane.create(doc, win, {
+    async articleList(type, patch) {
+      assert.equal(type, "take-article-list-magazine-editor");
+      assert.equal(patch.pageUrl, magazine);
+      requests++;
+      return Date.now() + 30000;
+    }
+  }, ui);
+  pane.update(true, magazine);
+  await settle();
+  const control = doc.createElement("button");
+  control.textContent = "並び替え・削除";
+  control.click = () => { openings++; };
+  doc.querySelector("main").append(control);
+  pane.update(true, magazine);
+  pane.update(true, magazine);
+  assert.equal(requests, 1);
+  assert.equal(openings, 1);
+});
+
+test("マガジンの通常クリックは候補の受け渡し後に、元のmagazine_key付きURLへ一度だけ遷移する", async () => {
+  const { context, doc, win, ui } = domFixture(
+    '<script></script><main><div><div class="flex flex-col gap-4 px-4 md:row-span-2"><h1></h1></div>' +
+    '<a href="/writer" aria-label="作者のクリエイターページへ"></a></div>' +
+    '<nav><a data-id="NavigationItem" href="/writer/m/m123"></a></nav>' +
+    card("n1", "writer", "", "?magazine_key=m123") + card("n2", "other", "", "?magazine_key=m123") + '</main>'
+  );
+  doc.querySelector("script").textContent = JSON.stringify(JSON.stringify({ magazine: { id: 123, key: "m123", status: "public" } }));
+  doc.querySelectorAll("h3").forEach((title, index) => { title.textContent = "収録記事" + index; });
+  const [selected] = doc.querySelectorAll('a[class~="inset-0"]');
+  const settings = context.HikikomoriNote.readSettings({ enabled: true });
+  const f = background(), navigations = [];
+  let complete, routeReads = [];
+  win.location = { href: magazine, assign(url) { navigations.push(url); routeReads.push(f.read(url, "link", "")); } };
+  f.tabs.set(1, magazine);
+  const pane = context.HikikomoriNoteArticleListPane.create(doc, win, {
+    articleList(type, patch) {
+      assert.equal(type, "stage-article-list");
+      return new Promise(resolve => { complete = () => resolve(f.send(type, patch)); });
+    }
+  }, ui);
+  const click = { cancelable: true, preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() {} };
+  pane.stage(selected, settings, magazine, click);
+  assert.equal(click.defaultPrevented, true);
+  assert.deepEqual(navigations, []);
+  await complete();
+  await settle();
+  assert.equal(navigations.length, 1);
+  assert.equal(context.HikikomoriNoteArticleList.magazineHandoff(navigations[0]).url, first + "?magazine_key=m123");
+  const result = await routeReads[0];
+  assert.equal(result.snapshot.sourceUrl, magazine);
+  assert.deepEqual(Array.from(result.snapshot.articles, article => article.articleId), ["n1", "n2"]);
+});
+
+test("遷移元を送らないFirefoxでも一致する使い切りIDで確定し、直接遷移では候補を確定しない", async () => {
+  const list = modules().HikikomoriNoteArticleList;
+  const f = background(), target = first + "?magazine_key=m123", handoff = randomUUID();
+  f.tabs.set(1, magazine);
+  await f.stage(magazine, target, snapshot(magazine, "magazine", target, true), { publicMagazine: true, handoff });
+  assert.equal((await f.read(target, "link", "")).snapshot, null);
+  f.tabs.set(1, magazine);
+  await f.stage(magazine, target, snapshot(magazine, "magazine", target, true), { publicMagazine: true, handoff });
+  const actual = list.magazineDestination(target + "#headline", handoff);
+  assert.equal(list.magazineHandoff(actual).url, target + "#headline");
+  const confirmed = await f.read(actual, "link", "");
+  assert.equal(confirmed.snapshot.sourceUrl, magazine);
+  assert.equal(f.data.has("article-list:1:pending"), false);
+});
+
+test("マガジン候補の保存に失敗しても本文へ進み、待機中に別画面へ移ったタブは移動させない", async () => {
+  const context = modules();
+  const target = first + "?magazine_key=m123";
+  let reject, destinations = [];
+  const win = {
+    location: { href: magazine, assign(url) { destinations.push(url); } },
+    crypto: { randomUUID: () => "document" },
+    performance: { getEntriesByType: () => [] }, setTimeout, clearTimeout
+  };
+  const pane = context.HikikomoriNoteArticleListPane.create({ referrer: "" }, win, {
+    articleList() { return new Promise((resolve, fail) => { reject = fail; }); }
+  }, {
+    captureArticleList() { return { target, snapshot: snapshot(magazine, "magazine", target), publicMagazine: true }; }
+  });
+  const click = { cancelable: true, preventDefault() {}, stopImmediatePropagation() {} };
+  pane.stage({ href: target, closest: () => null }, {}, magazine, click);
+  reject(Error("unconfirmed"));
+  await settle();
+  assert.deepEqual(destinations, [target]);
+  pane.stage({ href: target, closest: () => null }, {}, magazine, click);
+  win.location.href = timeline;
+  reject(Error("unconfirmed"));
+  await settle();
+  assert.deepEqual(destinations, [target]);
 });
 
 test("狭幅でも一覧を読み込み、拡大・縮小時には再取得せず右ペインと選択行を切り替える", async () => {

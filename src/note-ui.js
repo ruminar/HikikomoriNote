@@ -721,12 +721,50 @@
         return (kind === "ToggleButton" && text === "フォロー") || (kind === "Button" && text === "購入手続きへ");
       });
       const noindex = [...doc.querySelectorAll('meta[name="robots"]')].some(meta => /\bnoindex\b/i.test(meta.content));
-      if (noindex || (statuses.size ? statuses.size !== 1 || !statuses.has("public") : !canFollowOrBuy)) return null;
-      return {
-        title: heading.textContent,
-        editable: operations.some(control => control.textContent.trim().replace(/\s/g, "") === "並び替え・削除" ||
-          control.getAttribute("aria-label")?.trim() === "並び替え・削除")
-      };
+      const isPublic = !noindex && (statuses.size ? statuses.size === 1 && statuses.has("public") : canFollowOrBuy);
+      const editable = Boolean(magazineEditControl(url, details));
+      const account = !isPublic ? magazineAccount() : null;
+      if (!isPublic && (!account || account === "guest")) return null;
+      return { title: heading.textContent, editable, isPublic, account };
+    }
+    function magazineEditControl(url, details = magazineDetails(url)) {
+      if (!details) return null;
+      const scope = details.heading.closest("main") ?? details.host;
+      const editLabel = /^並[びべ]替え[・･]削除$/;
+      const matches = [...scope.querySelectorAll("a[href], button")].filter(control => {
+        if (control.closest("article, nav, aside, footer, [" + owned + "]") || !visible(control) ||
+            control.disabled || control.getAttribute("aria-disabled") === "true") return false;
+        if (![control.textContent, control.getAttribute("aria-label")].some(label => editLabel.test(label?.replace(/\s+/g, "")))) return false;
+        if (control.tagName === "BUTTON") return true;
+        try {
+          const target = new URL(control.href);
+          return target.origin === "https://note.com" && !target.username && !target.password &&
+            target.pathname.split("/").includes(details.page.magazineId);
+        } catch { return false; }
+      });
+      return matches.length === 1 ? matches[0] : null;
+    }
+    function openMagazineEditor(url) {
+      const control = magazineEditControl(url);
+      if (!control) return false;
+      if (control.getAttribute("aria-expanded") === "true" ||
+          [...doc.querySelectorAll('dialog[open], [role="dialog"]')].some(visible)) return true;
+      control.click();
+      return true;
+    }
+    function magazineAccount() {
+      const list = globalThis.HikikomoriNoteArticleList, accounts = new Set();
+      for (const header of doc.querySelectorAll("header")) {
+        if (!isOfficialNavbar(header) || header.closest("article") || header.closest("[" + owned + "]")) continue;
+        if (![...header.querySelectorAll('nav[aria-label="自分のコンテンツや通知"]')].some(guestHeaderVisible)) continue;
+        for (const image of header.querySelectorAll("img")) {
+          if (!image.closest('button, [data-name="avatar"]') || !guestHeaderVisible(image)) continue;
+          const account = list.accountMarker(image.getAttribute("src"));
+          if (account) accounts.add(account);
+        }
+      }
+      if (accounts.size === 1) return [...accounts][0];
+      return hasGuestHeader() ? "guest" : null;
     }
     function articleFavoriteOwner() {
       try {
@@ -1454,10 +1492,11 @@
       candidates.get(selected.articleId).url = selected.url;
       const sourceTitle = magazine?.title || (sourceType === "search" ? new URL(url).searchParams.get("q")?.trim() : doc.title);
       return {
-        target: selected.url, publicMagazine: Boolean(magazine),
+        target: selected.url, publicMagazine: magazine?.isPublic === true,
         snapshot: {
           schemaVersion: 1, sourceUrl: url, sourceType, sourceTitle,
-          sourceHasMagazineEditLink: magazine?.editable === true, articles: [...candidates.values()]
+          sourceHasMagazineEditLink: magazine?.editable === true,
+          ...(magazine?.account && { magazineAccount: magazine.account }), articles: [...candidates.values()]
         }
       };
     }
@@ -2673,7 +2712,7 @@
       pruneProfileLayout();
     }
     return Object.freeze({
-      update, prepareSidebar, captureArticleList, currentArticleBody,
+      update, prepareSidebar, captureArticleList, currentArticleBody, magazineAccount, openMagazineEditor,
       invalidatePaidCards() {
         accountMenuDirty = true;
         notificationTitlesDirty = true;

@@ -268,7 +268,7 @@
       event.preventDefault(); event.stopImmediatePropagation(); location.assign(searchDestination); return;
     }
     if (!core.shouldRedirect(anchor.href, settings)) {
-      if (event.isTrusted) articlePane?.stage(anchor, settings, location.href);
+      if (event.isTrusted) articlePane?.stage(anchor, settings, location.href, event);
       return;
     }
     event.preventDefault();

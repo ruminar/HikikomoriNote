@@ -40,6 +40,13 @@
     save: patch => request("save-settings", patch),
     importSettings: patch => request("import-settings", patch),
     articleList: (type, patch) => request(type, patch),
+    onArticleListMagazineEditor(listener) {
+      const onMessage = (message, sender) => {
+        if (sender?.id === api.runtime.id && message?.type === "article-list-magazine-editor") listener();
+      };
+      api.runtime.onMessage.addListener(onMessage);
+      return () => api.runtime.onMessage.removeListener(onMessage);
+    },
     author: operation => request("author-operation", operation),
     currentAuthor: (operation, source) => request("current-author-operation", { operation, source, pageUrl: globalThis.location.href }),
     addCurrentArticle: (groupId, articleId, url, title, position) => request("add-current-article", { groupId, articleId, url, title, position, pageUrl: globalThis.location.href }),
@@ -85,14 +92,15 @@
         return new URL(tab.url).origin === "https://note.com" ? tab : null;
       } catch { return null; }
     },
-    async openArticleListMagazine(tab, url) {
+    async openArticleListMagazine(tab, url, prepareEditor) {
       const sameMagazine = candidate => {
         if (candidate.incognito !== tab.incognito || candidate.cookieStoreId !== tab.cookieStoreId ||
             (candidate.pendingUrl && candidate.pendingUrl !== candidate.url)) return false;
         try {
           const address = new URL(candidate.url);
           const target = new URL(url);
-          return address.origin === target.origin && address.pathname.replace(/\/$/, "") === target.pathname.replace(/\/$/, "");
+          return address.origin === target.origin && address.pathname.replace(/\/$/, "") === target.pathname.replace(/\/$/, "") &&
+            address.search === target.search && address.hash === target.hash;
         } catch { return false; }
       };
       const tabs = await api.tabs.query({ windowId: tab.windowId, url: "https://note.com/*" });
@@ -100,13 +108,17 @@
       if (existing) {
         const latest = await api.tabs.get(existing.id).catch(() => null);
         if (latest?.windowId === tab.windowId && sameMagazine(latest)) {
+          await prepareEditor(latest.id).catch(() => {});
           await api.tabs.update(latest.id, { active: true });
+          void api.tabs.sendMessage(latest.id, { type: "article-list-magazine-editor" }, { frameId: 0 }).catch(() => {});
           return null;
         }
       }
       // コンテナを直接指定するための cookies 権限は求めず、Firefox の通常リンクで開く。
       if (tab.cookieStoreId?.startsWith("firefox-container-")) return url;
-      await api.tabs.create({ url, index: tab.index + 1, windowId: tab.windowId, openerTabId: tab.id });
+      const created = await api.tabs.create({ url: "about:blank", index: tab.index + 1, windowId: tab.windowId, openerTabId: tab.id });
+      await prepareEditor(created.id).catch(() => {});
+      await api.tabs.update(created.id, { url });
       return null;
     },
     openHome: (activationFailed = false) => api.tabs.create({

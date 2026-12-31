@@ -5,6 +5,7 @@
   const owned = "data-hikikomori-note-owned";
   const minimumWidth = 220;
   const gap = 16;
+  const magazineSaveWait = 500;
 
   function create(doc, win, platform, noteUi) {
     const documentId = win.crypto.randomUUID();
@@ -12,11 +13,19 @@
     const navigation = win.performance.getEntriesByType("navigation")[0];
     let arrival = {
       kind: navigation?.type === "navigate" ? "link" : "history", from: doc.referrer,
-      time: win.performance.timeOrigin, documentId
+      time: Date.now(), documentId
     };
     let article = articleList.articleUrl(pageUrl);
     let requested = false, snapshot, pane, scroll, revision = 0;
     let editPending = false;
+    let account, watchAccount = false;
+    let checkedEditorUrl, editorDeadline = 0, active = false;
+    let navigationRevision = 0;
+    const unsubscribeEditor = platform.onArticleListMagazineEditor?.(() => {
+      if (!active) return;
+      checkedEditorUrl = undefined;
+      checkMagazineEditor();
+    });
 
     function clear() {
       if (pane && !pane.hidden) scroll = pane.querySelector("ul").scrollTop;
@@ -28,6 +37,7 @@
       clear();
       snapshot = undefined;
       requested = false;
+      watchAccount = false;
     }
     function transition(url, history) {
       if (url === pageUrl && !history) return;
@@ -36,12 +46,46 @@
       article = articleList.articleUrl(url);
       arrival = { kind: history ? "history" : "spa", from, time: Date.now(), documentId };
       reset();
+      checkedEditorUrl = undefined;
+      editorDeadline = 0;
     }
-    function stage(link, settings, url) {
+    function stage(link, settings, url, event) {
+      const click = ++navigationRevision;
       const time = Date.now();
-      if (!articleList.articleUrl(link.href) || !articleList.sourceType(url) || link.closest("[" + owned + "]")) return;
+      const source = articleList.sourceType(url), destination = link.href;
+      if (!articleList.articleUrl(destination) || !source || link.closest("[" + owned + "]")) return;
       const candidate = noteUi.captureArticleList(link, settings, url);
-      if (candidate) void platform.articleList("stage-article-list", { ...candidate, pageUrl: url, time, documentId }).catch(() => {});
+      if (!candidate) return;
+      const handoff = source === "magazine" && event?.cancelable ? win.crypto.randomUUID() : null;
+      const saving = platform.articleList("stage-article-list", { ...candidate, pageUrl: url, time, documentId, handoff });
+      if (!handoff) {
+        void saving.catch(() => {});
+        return;
+      }
+      // マガジンのカードは同一タブで文書を移動するため、送信元が消える前に候補を受け渡す。
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      let finished = false;
+      const navigate = saved => {
+        if (finished) return;
+        finished = true;
+        if (click === navigationRevision && win.location.href === url) {
+          win.location.assign(saved ? articleList.magazineDestination(destination, handoff) : destination);
+        }
+      };
+      const timeout = win.setTimeout(() => navigate(false), magazineSaveWait);
+      void saving.catch(() => false).then(saved => {
+        win.clearTimeout(timeout);
+        navigate(saved === true);
+      });
+    }
+    function clearHandoff() {
+      const handoff = articleList.magazineHandoff(pageUrl);
+      if (!handoff) return;
+      const previous = pageUrl;
+      pageUrl = handoff.url;
+      try { win.history.replaceState(win.history.state, "", pageUrl); }
+      catch { pageUrl = previous; }
     }
     async function edit(button, status) {
       if (editPending) return;
@@ -50,7 +94,9 @@
       status.textContent = "";
       const editingPage = pageUrl;
       try {
-        const nativeUrl = await platform.articleList("open-article-list-magazine", { pageUrl });
+        const nativeUrl = await platform.articleList("open-article-list-magazine", {
+          pageUrl, account: snapshot?.magazineAccount ? noteUi.magazineAccount() : null
+        });
         if (nativeUrl && pageUrl === editingPage && snapshot?.sourceUrl === nativeUrl && button.isConnected) {
           const link = doc.createElement("a");
           link.setAttribute(owned, "");
@@ -80,7 +126,7 @@
       if (snapshot.sourceHasMagazineEditLink) {
         const editButton = doc.createElement("button"), status = doc.createElement("span");
         editButton.type = "button";
-        editButton.textContent = "マガジン編集";
+        editButton.textContent = "並び替え・削除";
         status.setAttribute("role", "status");
         editButton.onclick = () => { void edit(editButton, status); };
         actions.append(editButton, status);
@@ -144,31 +190,56 @@
       }
     }
     function read(current, mayRetry) {
-      void platform.articleList("read-article-list", { pageUrl, arrival }).then(result => {
+      account = noteUi.magazineAccount();
+      void platform.articleList("read-article-list", { pageUrl, arrival, account }).then(result => {
         if (current !== revision || win.location.href !== pageUrl) return;
         const next = result?.snapshot;
         // 先に本文側の要求が着いた場合に備え、対応一覧を起点とする場合だけ一度読み直す。
-        if (mayRetry && (!result || result.retry) && arrival.kind !== "history" && articleList.sourceType(arrival.from)) {
+        if (mayRetry && (!result || result.retry) && arrival.kind !== "history" &&
+            (articleList.sourceType(arrival.from) || articleList.magazineHandoff(pageUrl))) {
           win.setTimeout(() => { if (current === revision && win.location.href === pageUrl) read(current, false); }, 150);
           return;
         }
+        watchAccount = Boolean(next?.magazineAccount || result?.waitForAccount);
+        if (next?.magazineAccount && noteUi.magazineAccount() !== next.magazineAccount) {
+          requested = false;
+          return;
+        }
+        if (!result?.waitForAccount) clearHandoff();
         snapshot = next;
         const body = noteUi.currentArticleBody(article.articleId);
         if (snapshot && body) layout(body);
       }).catch(() => {});
     }
+    function checkMagazineEditor() {
+      if (articleList.sourceType(pageUrl) !== "magazine") return;
+      if (editorDeadline > Date.now() && noteUi.openMagazineEditor(pageUrl)) editorDeadline = 0;
+      if (checkedEditorUrl === pageUrl) return;
+      checkedEditorUrl = pageUrl;
+      const current = revision;
+      void platform.articleList("take-article-list-magazine-editor", { pageUrl }).then(expires => {
+        if (!expires || current !== revision || !active || win.location.href !== pageUrl) return;
+        editorDeadline = expires;
+        if (editorDeadline > Date.now() && noteUi.openMagazineEditor(pageUrl)) editorDeadline = 0;
+      }).catch(() => {});
+    }
     function update(enabled, url, history = false) {
+      active = enabled;
       transition(url, history);
       if (!enabled) { if (requested || pane) reset(); return; }
-      if (!article) return;
+      if (!article) { checkMagazineEditor(); return; }
       const body = noteUi.currentArticleBody(article.articleId);
       if (!body) { clear(); return; }
+      if (watchAccount && account !== noteUi.magazineAccount()) reset();
       if (snapshot) layout(body);
       if (requested) return;
       requested = true;
       read(revision, true);
     }
-    return { stage, update, stop: reset, suspend: reset };
+    return {
+      stage, update, suspend: reset,
+      stop() { reset(); navigationRevision++; active = false; unsubscribeEditor?.(); }
+    };
   }
   globalThis.HikikomoriNoteArticleListPane = Object.freeze({ create });
 })();
