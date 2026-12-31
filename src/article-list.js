@@ -19,11 +19,13 @@
     if (!url) return null;
     const kind = core.pageKind(url.href)?.type;
     if (kind === "following") return "timeline";
+    if (kind === "profile" && /^\/\w+\/magazines\/?$/.test(url.pathname)) return "creator-magazines";
     if (kind === "profile" && /^\/\w+(?:\/(?:all|likes|archives)(?:\/[^/]+)*)?\/?$/.test(url.pathname)) return "creator";
     if (kind === "search") return core.articleSearchContext(url.href) ? "search" : null;
     if (kind === "magazine" || kind === "tag") return kind;
     return core.isHome(url.href) ? "home" : null;
   }
+  function isMagazineSource(type) { return type === "magazine" || type === "creator-magazines"; }
   function articleUrl(value) {
     if (!noteUrl(value)) return null;
     try {
@@ -73,7 +75,7 @@
     // 非公開用のトークンを含む可能性があるマガジンURLは保存しない。
     if (kind === "magazine" && /[?#]/.test(sourceUrl)) return null;
     const account = accountMarker(value.magazineAccount);
-    if (value.magazineAccount && (kind !== "magazine" || !account)) return null;
+    if (value.magazineAccount && (!isMagazineSource(kind) || !account)) return null;
     const magazineKey = kind === "magazine" ? core.pageKind(sourceUrl).magazineId : null;
     const articles = [], seen = new Set();
     for (const item of value.articles) {
@@ -91,8 +93,10 @@
   }
   function hasMagazineAccess(snapshot, page, account) {
     if (!snapshot?.magazineAccount) return true;
+    if (account !== snapshot.magazineAccount) return false;
+    if (snapshot.sourceType === "creator-magazines") return snapshot.articles.some(item => item.url === page.url);
     const key = core.pageKind(snapshot.sourceUrl).magazineId;
-    return account === snapshot.magazineAccount && new URL(page.url).searchParams.get("magazine_key") === key;
+    return new URL(page.url).searchParams.get("magazine_key") === key;
   }
 
   function matchesArrival(candidate, page, arrival, pageUrl) {
@@ -142,8 +146,8 @@
             typeof patch.documentId !== "string" || !Number.isFinite(patch.time) || Math.abs(Date.now() - patch.time) > lifetime) return null;
         const snapshot = readSnapshot(patch.snapshot);
         if (!snapshot || snapshot.sourceUrl !== pageUrl || !snapshot.articles.some(article => article.url === target) ||
-            (source === "magazine" && patch.publicMagazine !== true && !snapshot.magazineAccount)) return null;
-        const handoff = source === "magazine" && handoffId.test(patch.handoff) ? patch.handoff : null;
+            (isMagazineSource(source) && patch.publicMagazine !== true && !snapshot.magazineAccount)) return null;
+        const handoff = isMagazineSource(source) && handoffId.test(patch.handoff) ? patch.handoff : null;
         const previous = (await port.getArticleList([pendingKey]))[pendingKey];
         if (!previous || previous.time <= patch.time) {
           await port.setArticleList(pendingKey, { source: pageUrl, target, documentId: patch.documentId, time: patch.time, handoff, snapshot });
@@ -191,6 +195,6 @@
   }
 
   globalThis.HikikomoriNoteArticleList = Object.freeze({
-    sourceType, articleUrl, thumbnail, accountMarker, magazineDestination, magazineHandoff, createStore
+    sourceType, isMagazineSource, articleUrl, thumbnail, accountMarker, magazineDestination, magazineHandoff, createStore
   });
 })();

@@ -56,7 +56,7 @@
       if (!articleList.articleUrl(destination) || !source || link.closest("[" + owned + "]")) return;
       const candidate = noteUi.captureArticleList(link, settings, url);
       if (!candidate) return;
-      const handoff = source === "magazine" && event?.cancelable ? win.crypto.randomUUID() : null;
+      const handoff = articleList.isMagazineSource(source) && event?.cancelable ? win.crypto.randomUUID() : null;
       const saving = platform.articleList("stage-article-list", { ...candidate, pageUrl: url, time, documentId, handoff });
       if (!handoff) {
         void saving.catch(() => {});

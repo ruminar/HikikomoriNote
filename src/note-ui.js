@@ -721,11 +721,39 @@
         return (kind === "ToggleButton" && text === "フォロー") || (kind === "Button" && text === "購入手続きへ");
       });
       const noindex = [...doc.querySelectorAll('meta[name="robots"]')].some(meta => /\bnoindex\b/i.test(meta.content));
-      const isPublic = !noindex && (statuses.size ? statuses.size === 1 && statuses.has("public") : canFollowOrBuy);
+      // SPA遷移直後にnoindexが残っていても、マガジンキーに対応する明示的な公開状態を使う。
+      const isPublic = statuses.size ? statuses.size === 1 && statuses.has("public") :
+        (magazinePreviewPublicStatus(page.magazineId) ?? (!noindex && canFollowOrBuy));
       const editable = Boolean(magazineEditControl(url, details));
       const account = !isPublic ? magazineAccount() : null;
       if (!isPublic && (!account || account === "guest")) return null;
       return { title: heading.textContent, editable, isPublic, account };
+    }
+    function magazinePreviewPublicStatus(magazineId) {
+      // 一覧カードへ渡された公開状態だけを、選んだ枠のマガジンキーで照合する。
+      const pattern = /\\"isPublic\\":(true|false),\\"isSignupStopped\\":(?:true|false),\\"key\\":\\"(m[a-zA-Z0-9]+)\\"/g;
+      const statuses = new Set();
+      for (const script of doc.querySelectorAll("script")) {
+        if (script.hasAttribute("src")) continue;
+        for (const match of script.textContent.matchAll(pattern)) {
+          if (match[2] === magazineId) statuses.add(match[1]);
+        }
+      }
+      return statuses.size ? statuses.size === 1 && statuses.has("true") : null;
+    }
+    function magazinePreviewList(link, url) {
+      const row = link.closest('div[class~="group/inline-list"]'), section = row?.parentElement;
+      if (section?.tagName !== "SECTION" || !section.closest("main")) return null;
+      const titleLinks = [...section.querySelectorAll("h2")].flatMap(heading =>
+        heading.closest("section") === section ? [...heading.querySelectorAll("a[href]")] : []);
+      if (titleLinks.length !== 1) return null;
+      const [title] = titleLinks, magazine = core.pageKind(title.href);
+      const profile = core.pageKind(url);
+      if (magazine?.type !== "magazine" || magazine.user.toLowerCase() !== profile?.user.toLowerCase()) return null;
+      const account = magazineAccount();
+      const isPublic = magazinePreviewPublicStatus(magazine.magazineId) ?? (account === "guest");
+      if (!isPublic && (!account || account === "guest")) return null;
+      return { row, title: title.textContent, isPublic, account: isPublic ? null : account };
     }
     function magazineEditControl(url, details = magazineDetails(url)) {
       if (!details) return null;
@@ -1456,9 +1484,10 @@
     function captureArticleList(link, settings, url) {
       const list = globalThis.HikikomoriNoteArticleList, sourceType = list.sourceType(url);
       if (!sourceType || (sourceType === "home" && core.modeOf(settings) !== "social")) return null;
-      const magazine = sourceType === "magazine" ? magazineListInfo(url) : null;
-      if (sourceType === "magazine" && (!magazine || /[?#]/.test(url))) return null;
-      const scopes = sourceType === "search" ? searchResultGrids(url, true) : [...doc.querySelectorAll("main")];
+      const preview = sourceType === "creator-magazines" ? magazinePreviewList(link, url) : null;
+      const magazine = sourceType === "magazine" ? magazineListInfo(url) : preview;
+      if (list.isMagazineSource(sourceType) && (!magazine || (sourceType === "magazine" && /[?#]/.test(url)))) return null;
+      const scopes = preview ? [preview.row] : sourceType === "search" ? searchResultGrids(url, true) : [...doc.querySelectorAll("main")];
       if (!scopes.some(scope => scope.contains(link))) return null;
       const candidates = new Map(), sourcePage = core.pageKind(url);
       let selected;

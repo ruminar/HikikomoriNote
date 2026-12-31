@@ -11,6 +11,7 @@ const note = "https://note.com";
 const timeline = note + "/following";
 const search = note + "/search?q=tag&context=note&sort=new";
 const magazine = note + "/writer/m/m123";
+const creatorMagazines = note + "/writer/magazines";
 const first = note + "/writer/n/n1";
 const second = note + "/other/n/n2";
 const account = "/production/uploads/images/1234/profile_test.png";
@@ -161,6 +162,58 @@ function card(id, author = "writer", extra = "", linkSuffix = "") {
     author + '/n/' + id + linkSuffix + '"></a><h3></h3>' + extra + '</div></div>';
 }
 
+test("クリエイターのマガジン一覧からは同じ収録枠の表示済みカードを取り込み、元のURLを保つ", () => {
+  const preview = (key, ids) => '<section><div><h2><a href="/writer/m/' + key + '"></a></h2></div>' +
+    '<div class="group/inline-list"><div>' +
+    ids.map(id => '<div class="relative w-full border-b-0 py-0"><div class="flex w-full bg-surface-normal [grid-row:2] min-w-0">' +
+      '<a id="' + id + '" class="absolute inset-0" href="/writer/n/' + id + '"></a><h3></h3></div></div>').join("") +
+    '</div></div></section>';
+  const { context, doc, ui } = domFixture('<script></script><main>' +
+    '<a data-id="NavigationItem" aria-current="page" href="/writer/magazines"></a>' +
+    preview("m123", ["n1", "n2", "n3"]) + preview("m456", ["n4"]) + card("n5") + '</main>');
+  doc.querySelector("script").textContent = JSON.stringify(JSON.stringify({ isPublic: true, isSignupStopped: false, key: "m123" }));
+  doc.querySelector("h2").querySelector("a").textContent = "選択したマガジン";
+  doc.querySelectorAll("h3").forEach((heading, index) => { heading.textContent = "収録記事" + index; });
+  const hiddenCard = doc.getElementById("n3").parentElement;
+  hiddenCard.hidden = true;
+  const settings = context.HikikomoriNote.readSettings({ enabled: true });
+  const captured = ui.captureArticleList(doc.getElementById("n2"), settings, creatorMagazines);
+  assert.equal(captured.target, note + "/writer/n/n2");
+  assert.equal(captured.snapshot.sourceType, "creator-magazines");
+  assert.equal(captured.snapshot.sourceUrl, creatorMagazines);
+  assert.equal(captured.snapshot.sourceTitle, "選択したマガジン");
+  assert.equal(captured.snapshot.sourceHasMagazineEditLink, false);
+  assert.deepEqual(Array.from(captured.snapshot.articles, article => article.articleId), ["n1", "n2"]);
+  assert.equal(ui.captureArticleList(doc.getElementById("n4"), settings, creatorMagazines), null);
+  assert.equal(ui.captureArticleList(doc.getElementById("n2"), settings, creatorMagazines + "/all"), null);
+  assert.equal(ui.captureArticleList(doc.getElementById("n2"), settings, note + "/other/magazines"), null);
+  doc.querySelector('a[data-id="NavigationItem"]').removeAttribute("aria-current");
+  assert.equal(ui.captureArticleList(doc.getElementById("n2"), settings, creatorMagazines).target, captured.target);
+});
+
+test("マガジン一覧からの直接遷移は参照元が空でも復元し、編集先として扱わない", async () => {
+  const f = background(), list = modules().HikikomoriNoteArticleList, id = randomUUID();
+  f.tabs.set(1, creatorMagazines);
+  await f.stage(creatorMagazines, first, snapshot(creatorMagazines, "creator-magazines", first, true), { publicMagazine: true, handoff: id });
+  const destination = list.magazineDestination(first, id);
+  const result = await f.read(destination, "link", "");
+  assert.equal(result.snapshot.sourceUrl, creatorMagazines);
+  assert.equal(result.snapshot.articles[0].url, first);
+  assert.equal(result.snapshot.sourceHasMagazineEditLink, false);
+  await f.send("open-article-list-magazine", { pageUrl: destination });
+  assert.deepEqual(f.opened, []);
+});
+
+test("公開性を確認できない収録プレビューは同じアカウントでその一覧内の記事を開いた場合に限る", async () => {
+  const f = background(), list = modules().HikikomoriNoteArticleList, id = randomUUID();
+  f.tabs.set(1, creatorMagazines);
+  await f.stage(creatorMagazines, first, { ...snapshot(creatorMagazines, "creator-magazines", first), magazineAccount: account }, { handoff: id });
+  const destination = list.magazineDestination(first, id);
+  assert.equal((await f.read(destination, "link", "", 1)).snapshot, null);
+  assert.equal((await f.read(destination, "link", "", 1, account)).snapshot.sourceUrl, creatorMagazines);
+  assert.equal((await f.read(second, "link", first, 1, account)).snapshot, null);
+});
+
 test("検索の取得済みカードから有料・ミュート・非表示・重複を除き、旧検索条件の一覧を採用しない", () => {
   const { context, doc, ui } = domFixture(
     '<main id="main-content"><a data-id="NavigationItem" href="/search?q=tag&amp;context=note" aria-current="page"></a>' +
@@ -204,6 +257,12 @@ test("公開マガジンの実DOMに合わせ、aria-labelのないカードと�
   assert.equal(ui.captureArticleList(link, settings, magazine).snapshot.sourceHasMagazineEditLink, true);
   doc.querySelector("button").textContent = "設定";
   assert.equal(ui.captureArticleList(link, settings, magazine).snapshot.sourceHasMagazineEditLink, false);
+  const robots = doc.createElement("meta");
+  robots.setAttribute("name", "robots");
+  robots.content = "noindex";
+  doc.root.prepend(robots);
+  script.textContent = JSON.stringify(JSON.stringify({ isPublic: true, isSignupStopped: false, key: "m123" }));
+  assert.equal(ui.captureArticleList(link, settings, magazine).publicMagazine, true);
   define("private");
   assert.equal(ui.captureArticleList(link, settings, magazine), null);
   script.textContent = "";
