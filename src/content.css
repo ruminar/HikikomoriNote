@@ -345,6 +345,7 @@ form[data-hikikomori-note-search-clear-layout] > [data-name="Field"] { flex: 1; 
   position: fixed;
   inset-block-start: max(72px, calc(var(--navbar-primary-height, 64px) + 12px));
   inset-inline-end: 16px;
+  margin-inline-end: 4px;
   z-index: 20;
   box-sizing: border-box;
   display: flex;
@@ -373,7 +374,15 @@ form[data-hikikomori-note-search-clear-layout] > [data-name="Field"] { flex: 1; 
 }
 .hikikomori-note-article-list-actions [role="status"]:empty { display: none; }
 .hikikomori-note-article-list h2 { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
-.hikikomori-note-article-list ul { min-block-size: 0; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.hikikomori-note-article-list ul {
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  padding-inline-end: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
 .hikikomori-note-article-list li + li { margin-top: 2px; }
 .hikikomori-note-article-list li a {
   display: flex;

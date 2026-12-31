@@ -4,6 +4,7 @@
   const articleList = globalThis.HikikomoriNoteArticleList;
   const owned = "data-hikikomori-note-owned";
   const minimumWidth = 220;
+  const maximumWidth = 320;
   const gap = 16;
   const magazineSaveWait = 500;
 
@@ -236,7 +237,7 @@
     }
     function layout(body) {
       const right = body.getBoundingClientRect().right;
-      const width = Math.floor(Math.min(300, doc.documentElement.clientWidth - right - gap * 2));
+      const width = Math.floor(Math.min(maximumWidth, doc.documentElement.clientWidth - right - gap * 2));
       if (width < minimumWidth) {
         if (pane && !pane.hidden) {
           scroll = pane.querySelector("ul").scrollTop;

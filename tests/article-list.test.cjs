@@ -510,6 +510,10 @@ test("狭幅でも一覧を読み込み、拡大・縮小時には再取得せ�
   pane.update(true, first);
   assert.equal(doc.querySelector('[aria-current="page"]').href, first);
   assert.equal(doc.querySelector("aside").querySelector("a").href, timeline);
+  assert.equal(doc.querySelector("aside").style.width, "320px");
+  doc.documentElement.clientWidth = 1180;
+  pane.update(true, first);
+  assert.equal(doc.querySelector("aside").style.width, "258px");
   doc.documentElement.clientWidth = 1100;
   pane.update(true, first);
   assert.equal(doc.querySelector("aside").hidden, true);
