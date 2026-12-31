@@ -350,7 +350,8 @@ form[data-hikikomori-note-search-clear-layout] > [data-name="Field"] { flex: 1; 
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-block-size: calc(100dvh - max(72px, calc(var(--navbar-primary-height, 64px) + 12px)) - 16px);
+  /* Keep the lower-right note action bar clear of the article list. */
+  max-block-size: calc(100dvh - max(72px, calc(var(--navbar-primary-height, 64px) + 12px)) - 64px);
   padding: 10px;
   border: 1px solid var(--color-border-default, GrayText);
   border-radius: 8px;
