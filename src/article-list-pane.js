@@ -75,6 +75,10 @@
       if (!articleList.articleUrl(destination) || !source || link.closest("[" + owned + "]")) return;
       const candidate = noteUi.captureArticleList(link, settings, url);
       if (!candidate) return;
+      if (event?.ctrlKey || event?.shiftKey) {
+        carryListToNewTab(link, event, candidate, url);
+        return;
+      }
       const handoff = articleList.usesSameTabHandoff(source) && event?.cancelable ? win.crypto.randomUUID() : null;
       const saving = platform.articleList("stage-article-list", { ...candidate, pageUrl: url, time, documentId, handoff });
       if (!handoff) {
@@ -98,26 +102,27 @@
         navigate(saved === true);
       });
     }
-    function carryListToNewTab(link, event) {
-      if (!snapshot || !article || !event.isTrusted || event.defaultPrevented || event.button !== 0 ||
-          event.altKey || event.metaKey || event.shiftKey || link.hasAttribute("download")) return;
+    function carryListToNewTab(link, event, candidate, sourceUrl = pageUrl) {
+      const sourceList = candidate?.snapshot ?? snapshot;
+      if (!sourceList || (!candidate && !article) || !event.isTrusted || event.defaultPrevented || event.button !== 0 ||
+          event.altKey || event.metaKey || link.hasAttribute("download")) return;
       const target = link.href;
       if (!articleList.articleUrl(target)) return;
       const handoff = win.crypto.randomUUID(), original = link.getAttribute("href");
       const marked = articleList.linkCardDestination(target, handoff);
-      const account = snapshot.magazineAccount ? noteUi.articleLikeAccount() : null;
-      if (snapshot.magazineAccount && account !== snapshot.magazineAccount) return;
-      // hrefだけを一時的に変え、既存の別タブ操作とログイン環境をそのまま使う。
-      void platform.articleList("stage-article-list-link-card", { pageUrl, target, handoff, account }).catch(() => {});
+      const account = sourceList.magazineAccount ? noteUi.articleLikeAccount() : null;
+      if (sourceList.magazineAccount && account !== sourceList.magazineAccount) return;
+      // hrefだけを一時的に変え、ブラウザー標準のタブ・ウィンドウ操作をそのまま使う。
+      void platform.articleList("stage-article-list-link-card", { ...candidate, pageUrl: sourceUrl, target, handoff, account }).catch(() => {});
       link.setAttribute("href", marked);
       win.setTimeout(() => { if (link.getAttribute("href") === marked) link.setAttribute("href", original); }, 0);
     }
     function carryLinkCard(link, event) {
       const target = link.getAttribute("target") || link.ownerDocument.querySelector("base[target]")?.getAttribute("target");
-      if (!event.ctrlKey && target?.toLowerCase() === "_blank") carryListToNewTab(link, event);
+      if ((!event.ctrlKey || event.shiftKey) && target?.toLowerCase() === "_blank") carryListToNewTab(link, event);
     }
-    function carryCtrlLink(link, event) {
-      if (event.ctrlKey) carryListToNewTab(link, event);
+    function carryModifiedLink(link, event) {
+      if (event.ctrlKey || event.shiftKey) carryListToNewTab(link, event);
     }
     function followLinkCard(link, event) {
       if (!snapshot || !article) return;
@@ -273,7 +278,7 @@
       for (const item of snapshot.articles) {
         const row = doc.createElement("li"), link = doc.createElement("a");
         link.href = item.url;
-        link.onclick = event => carryCtrlLink(link, event);
+        link.onclick = event => carryModifiedLink(link, event);
         if (item.articleId === article.articleId) link.setAttribute("aria-current", "page");
         if (item.thumbnailUrl) {
           const img = doc.createElement("img");
@@ -425,7 +430,7 @@
       read(revision, articleList.linkCardHandoff(pageUrl) ? 3 : 1);
     }
     return {
-      stage, followLinkCard, carryCtrlLink, update, suspend: reset,
+      stage, followLinkCard, carryModifiedLink, update, suspend: reset,
       stop() { reset(); navigationRevision++; active = false; unsubscribeEditor?.(); }
     };
   }

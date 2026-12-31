@@ -111,6 +111,13 @@
     return new URL(page.url).searchParams.get("magazine_key") === key;
   }
 
+  function readSourceSnapshot(patch, pageUrl, target) {
+    const snapshot = readSnapshot(patch.snapshot);
+    if (!snapshot || snapshot.sourceUrl !== pageUrl || !snapshot.articles.some(article => article.url === target) ||
+        (isMagazineSource(snapshot.sourceType) && patch.publicMagazine !== true && !snapshot.magazineAccount)) return null;
+    return snapshot;
+  }
+
   function matchesArrival(candidate, page, arrival, pageUrl) {
     if (!candidate || candidate.target !== page?.url || !Number.isFinite(arrival?.time) ||
         arrival.time < candidate.time || arrival.time - candidate.time > lifetime) return false;
@@ -172,9 +179,8 @@
         const source = sourceType(pageUrl);
         if (!source || !target || (tab.url !== pageUrl && articleUrl(tab.url)?.url !== target) ||
             typeof patch.documentId !== "string" || !Number.isFinite(patch.time) || Math.abs(Date.now() - patch.time) > lifetime) return null;
-        const snapshot = readSnapshot(patch.snapshot);
-        if (!snapshot || snapshot.sourceUrl !== pageUrl || !snapshot.articles.some(article => article.url === target) ||
-            (isMagazineSource(source) && patch.publicMagazine !== true && !snapshot.magazineAccount)) return null;
+        const snapshot = readSourceSnapshot(patch, pageUrl, target);
+        if (!snapshot) return null;
         const handoff = usesSameTabHandoff(source) && handoffId.test(patch.handoff) ? patch.handoff : null;
         const previous = (await port.getArticleList([pendingKey]))[pendingKey];
         if (!previous || previous.time <= patch.time) {
@@ -184,6 +190,26 @@
         return false;
       }
       const page = articleUrl(pageUrl);
+      if (type === "stage-article-list-link-card") {
+        const target = articleUrl(patch.target)?.url;
+        if (tab.url !== pageUrl || !target || !handoffId.test(patch.handoff)) return false;
+        const account = accountMarker(patch.account);
+        let snapshot;
+        if (page) {
+          snapshot = readSnapshot((await port.getArticleList([snapshotKey]))[snapshotKey], true);
+          if (!snapshot || !hasMagazineAccess(snapshot, page, account)) return false;
+        } else {
+          snapshot = readSourceSnapshot(patch, pageUrl, target);
+          if (!snapshot || (snapshot.magazineAccount && snapshot.magazineAccount !== account)) return false;
+        }
+        return useLinkCards(entries => {
+          entries.push({
+            id: patch.handoff, target, time: Date.now(), tabId,
+            incognito: tab.incognito, cookieStoreId: tab.cookieStoreId, snapshot
+          });
+          return true;
+        });
+      }
       const updatingLike = type === "update-article-list-like";
       // スキの直後に別の記事を開いても、送信元の記事URLを照合する。
       if (!page || (tab.url !== pageUrl && !(updatingLike && sender.url === pageUrl))) return null;
@@ -193,20 +219,9 @@
       if (stored && !snapshot) await port.removeArticleList([snapshotKey]);
       const account = patch.account === "guest" ? "guest" : accountMarker(patch.account);
       if (snapshot?.magazineAccount && account && account !== snapshot.magazineAccount) {
-        if (updatingLike || type === "stage-article-list-link-card") return false;
+        if (updatingLike) return false;
         await port.removeArticleList([snapshotKey]);
         snapshot = null;
-      }
-      if (type === "stage-article-list-link-card") {
-        const target = articleUrl(patch.target);
-        if (!target || !handoffId.test(patch.handoff) || !snapshot || !hasMagazineAccess(snapshot, page, account)) return false;
-        return useLinkCards(entries => {
-          entries.push({
-            id: patch.handoff, target: target.url, time: Date.now(), tabId,
-            incognito: tab.incognito, cookieStoreId: tab.cookieStoreId, snapshot
-          });
-          return true;
-        });
       }
       if (updatingLike) {
         if (!account || account === "guest" || typeof patch.liked !== "boolean" || snapshot?.sourceUrl !== patch.sourceUrl ||

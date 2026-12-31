@@ -16,7 +16,7 @@
     settingsUrl: () => homeDestination(),
     authorSearchDestination,
     stopPaidSearch,
-    carryCtrlArticleList: (link, event) => articlePane?.carryCtrlLink(link, event),
+    carryModifiedArticleList: (link, event) => articlePane?.carryModifiedLink(link, event),
     loadArticleAdjacent: (url, signal) => globalThis.HikikomoriNoteArticles.adjacent(url, fetch,
       signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)),
     copyArticle: (article, publishedAt) => navigator.clipboard.writeText(globalThis.HikikomoriNoteArticles.copyText(article, publishedAt)),
@@ -252,10 +252,15 @@
   }
   function onClick(event) {
     if (onBlockAction(event) || !enabled() || event.defaultPrevented || event.button !== 0 ||
-        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.metaKey || event.altKey) return;
     const anchor = event.composedPath().find(node => node?.tagName === "A");
-    if (anchor) articlePane?.followLinkCard(anchor, event);
-    if (!anchor || anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) return;
+    if (!anchor || anchor.hasAttribute("download")) return;
+    articlePane?.followLinkCard(anchor, event);
+    if (event.ctrlKey || event.shiftKey) {
+      if (event.isTrusted && (!anchor.target || ["_self", "_blank"].includes(anchor.target))) articlePane?.stage(anchor, settings, location.href, event);
+      return;
+    }
+    if (anchor.target && anchor.target !== "_self") return;
     if (core.usesLogoBack(settings) && event.isTrusted === true && event.cancelable === true && core.isHome(anchor.href) &&
         globalThis.HikikomoriNoteUi?.isOfficialHeaderLogo(anchor, location.href)) {
       event.preventDefault(); event.stopImmediatePropagation();

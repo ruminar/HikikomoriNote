@@ -34,10 +34,13 @@ function snapshot(sourceUrl, sourceType, url, editable = false) {
 function background() {
   const context = modules(), data = new Map(), tabs = new Map([[1, timeline], [2, first]]), opened = [];
   const containers = new Map();
+  const windows = new Map();
   let remove, delay, failSnapshot = false;
   const port = {
     onArticleListTabRemoved: listener => { remove = listener; },
-    articleListTab: async sender => ({ id: sender.tab.id, url: tabs.get(sender.tab.id), cookieStoreId: containers.get(sender.tab.id) }),
+    articleListTab: async sender => ({
+      id: sender.tab.id, url: tabs.get(sender.tab.id), cookieStoreId: containers.get(sender.tab.id), windowId: windows.get(sender.tab.id)
+    }),
     getArticleList: async keys => Object.fromEntries(keys.map(key => [key, data.get(key)])),
     setArticleList: async (key, value) => {
       if (key.endsWith(":pending")) await delay;
@@ -62,8 +65,39 @@ function background() {
       pageUrl, account: profile, arrival: { kind, from, time: Date.now(), documentId: kind === "spa" ? "source-document" : "article-document" }
     }, tabId);
   };
-  return { stage, read, send, data, tabs, containers, opened, remove, delay: promise => { delay = promise; }, failSnapshot: () => { failSnapshot = true; } };
+  return { stage, read, send, data, tabs, containers, windows, opened, remove, delay: promise => { delay = promise; }, failSnapshot: () => { failSnapshot = true; } };
 }
+
+test("対応一覧から別ウィンドウの本文に渡し、元タブの確定済み一覧には触れない", async () => {
+  const f = background(), list = modules().HikikomoriNoteArticleList, handoff = randomUUID();
+  await f.stage(timeline, first, snapshot(timeline, "timeline", first));
+  await f.read(first, "link", timeline);
+  f.tabs.set(1, search);
+  f.windows.set(1, 10);
+  f.windows.set(2, 20);
+  const patch = { pageUrl: search, target: second, handoff, snapshot: snapshot(search, "search", second) };
+  assert.equal(await f.send("stage-article-list-link-card", { ...patch, target: first }), false);
+  assert.equal(await f.send("stage-article-list-link-card", patch), true);
+  const opened = await f.read(list.linkCardDestination(second, handoff), "link", "", 2);
+  assert.equal(opened.snapshot.sourceUrl, search);
+  assert.equal(opened.snapshot.articles[0].articleId, "n2");
+  assert.equal((await f.read(first, "history", "")).snapshot.sourceUrl, timeline);
+});
+
+test("非公開マガジン一覧から別タブに渡すには元と遷移先のアカウントが一致する", async () => {
+  const f = background(), list = modules().HikikomoriNoteArticleList, handoff = randomUUID();
+  const target = first + "?magazine_key=m123";
+  f.tabs.set(1, magazine);
+  const patch = {
+    pageUrl: magazine, target, handoff,
+    snapshot: { ...snapshot(magazine, "magazine", target), magazineAccount: account }
+  };
+  assert.equal(await f.send("stage-article-list-link-card", patch), false);
+  assert.equal(await f.send("stage-article-list-link-card", { ...patch, account }), true);
+  const url = list.linkCardDestination(target, handoff);
+  assert.equal((await f.read(url, "link", "", 2)).waitForAccount, true);
+  assert.equal((await f.read(url, "link", "", 2, account)).snapshot.sourceUrl, magazine);
+});
 
 test("本文内カードの別タブに一覧を一度だけコピーし、元タブと他のコンテナーに影響しない", async () => {
   const f = background(), list = modules().HikikomoriNoteArticleList, id = randomUUID();
@@ -249,7 +283,7 @@ test("自分の記事の候補は同じタブの本文に引き継ぎ、照合ID
   assert.equal(confirmed.snapshot.sourceHasMagazineEditLink, false);
 });
 
-test("本文内のカードと遅延表示された埋め込みの通常クリックだけを別タブの引き継ぎに使う", async () => {
+test("本文内のカードの通常クリックと遅延表示された埋め込みのShiftクリックで一覧を引き継ぐ", async () => {
   const { context, doc, win, ui } = domFixture(
     '<article id="note-article"><div data-note-key="n1"><div id="note-body" data-name="body">' +
     '<figure embedded-service="note"><a id="card" href="/other/n/n2" target="_blank"></a><iframe class="note-embed"></iframe></figure>' +
@@ -281,7 +315,7 @@ test("本文内のカードと遅延表示された埋め込みの通常クリ�
   frame.contentDocument = child;
   frame.fire("load");
   const embeddedLink = child.querySelector("a");
-  child.root.fire("click", { ...click, composedPath: () => [embeddedLink] });
+  child.root.fire("click", { ...click, shiftKey: true, composedPath: () => [embeddedLink] });
   assert.deepEqual(calls, ["stage-article-list-link-card", "stage-article-list-link-card"]);
   assert.match(embeddedLink.href, /#.*-link=/);
   await new Promise(resolve => setTimeout(resolve, 10));
@@ -292,7 +326,7 @@ test("本文内のカードと遅延表示された埋め込みの通常クリ�
   assert.equal(calls.length, 2);
 });
 
-test("右一覧のCtrlクリックは新しいタブに一覧を渡し、通常クリックを保つ", async () => {
+test("右一覧のCtrl・Shiftクリックで一覧を渡し、通常クリックを保つ", async () => {
   const { context, doc, win, ui } = domFixture(
     '<article id="note-article"><div data-note-key="n1"><div id="note-body" data-name="body"></div></div></article>'
   );
@@ -312,7 +346,7 @@ test("右一覧のCtrlクリックは新しいタブに一覧を渡し、通常�
   const link = doc.querySelector("ul").querySelectorAll("a")[1];
   const click = { button: 0, isTrusted: true };
   link.fire("click", { ...click });
-  link.fire("click", { ...click, ctrlKey: true, shiftKey: true });
+  link.fire("click", { ...click, ctrlKey: true, altKey: true });
   link.fire("click", { ...click, ctrlKey: true, defaultPrevented: true });
   assert.equal(requests.length, 0);
   const event = link.fire("click", { ...click, ctrlKey: true });
@@ -320,6 +354,33 @@ test("右一覧のCtrlクリックは新しいタブに一覧を渡し、通常�
   assert.equal(requests.length, 1);
   assert.equal(requests[0].target, second);
   assert.deepEqual({ ...context.HikikomoriNoteArticleList.linkCardHandoff(link.href) }, { id: requests[0].handoff, url: second });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const shifted = link.fire("click", { ...click, shiftKey: true });
+  assert.equal(shifted.defaultPrevented, undefined);
+  assert.equal(requests.length, 2);
+  assert.deepEqual({ ...context.HikikomoriNoteArticleList.linkCardHandoff(link.href) }, { id: requests[1].handoff, url: second });
+});
+
+test("対応一覧のCtrl・Shiftクリックは既存のブラウザー操作を妨げず、クリック時点の一覧を渡す", async () => {
+  const { context, doc, win } = domFixture('<main><a href="/other/n/n2"></a></main>');
+  const candidate = snapshot(timeline, "timeline", second), requests = [];
+  win.location.href = timeline;
+  const pane = context.HikikomoriNoteArticleListPane.create(doc, win, {
+    async articleList(type, patch) { requests.push({ type, ...patch }); }
+  }, { captureArticleList: () => ({ target: second, snapshot: candidate }) });
+  const link = doc.querySelector("a");
+  for (const modifier of ["ctrlKey", "shiftKey"]) {
+    const event = { button: 0, isTrusted: true, cancelable: true, [modifier]: true,
+      preventDefault() { assert.fail("ブラウザー標準の操作を妨げない"); } };
+    pane.stage(link, {}, timeline, event);
+    const request = requests.at(-1);
+    assert.equal(request.type, "stage-article-list-link-card");
+    assert.equal(request.snapshot, candidate);
+    assert.equal(context.HikikomoriNoteArticleList.linkCardHandoff(link.href).url, second);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(link.href, second);
+  }
+  assert.equal(requests.length, 2);
 });
 function signedInHeader() {
   return '<header data-header-state="navbar"><nav aria-label="自分のコンテンツや通知"></nav>' +
