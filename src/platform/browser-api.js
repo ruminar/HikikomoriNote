@@ -4,6 +4,7 @@
   "use strict";
   const api = globalThis.browser ?? globalThis.chrome;
   const key = globalThis.HikikomoriNote.settingsKey;
+  const articleListDisplayKey = "articleListDisplay";
   function isNoteSender(sender) {
     if (sender?.id !== api.runtime.id || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id)) return false;
     try { return new URL(sender.url).origin === "https://note.com"; }
@@ -40,6 +41,8 @@
     save: patch => request("save-settings", patch),
     importSettings: patch => request("import-settings", patch),
     articleList: (type, patch) => request(type, patch),
+    loadArticleListDisplay: async () => (await api.storage.local.get(articleListDisplayKey))[articleListDisplayKey],
+    saveArticleListDisplay: mode => api.storage.local.set({ [articleListDisplayKey]: mode }),
     onArticleListMagazineEditor(listener) {
       const onMessage = (message, sender) => {
         if (sender?.id === api.runtime.id && message?.type === "article-list-magazine-editor") listener();

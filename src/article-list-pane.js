@@ -7,6 +7,10 @@
   const maximumWidth = 320;
   const gap = 16;
   const magazineSaveWait = 500;
+  const displayModes = ["list", "actions", "button"];
+  const displayAction = {
+    list: "記事一覧を折りたたむ", actions: "操作ボタンを折りたたむ", button: "記事一覧を開く"
+  };
 
   function create(doc, win, platform, noteUi) {
     const documentId = win.crypto.randomUUID();
@@ -18,6 +22,7 @@
     };
     let article = articleList.articleUrl(pageUrl);
     let requested = false, snapshot, pane, scroll, revision = 0;
+    let displayMode = "list";
     let editPending = false;
     let account, watchAccount = false;
     let currentItem, viewedLikeAccount;
@@ -31,8 +36,11 @@
       checkMagazineEditor();
     });
 
+    function rememberScroll() {
+      if (pane && !pane.hidden && displayMode === "list") scroll = pane.querySelector("ul").scrollTop;
+    }
     function clear() {
-      if (pane && !pane.hidden) scroll = pane.querySelector("ul").scrollTop;
+      rememberScroll();
       pane?.remove();
       pane = undefined;
       likeMarks.clear();
@@ -173,6 +181,13 @@
       aside.style.width = width;
       const actions = doc.createElement("div");
       actions.className = "hikikomori-note-article-list-actions";
+      const toolbar = doc.createElement("div"), toggle = doc.createElement("button");
+      toolbar.className = "hikikomori-note-article-list-toolbar";
+      toggle.className = "hikikomori-note-article-list-toggle";
+      toggle.type = "button";
+      toggle.textContent = "・";
+      toggle.setAttribute("aria-controls", "hikikomori-note-article-list-items");
+      toolbar.append(actions, toggle);
       const back = doc.createElement("a");
       back.href = snapshot.sourceUrl;
       back.textContent = "遷移元に戻る";
@@ -188,6 +203,7 @@
       const heading = doc.createElement("h2");
       heading.textContent = [snapshot.sourceTitle, snapshot.articles.length + "件"].filter(Boolean).join("　");
       const list = doc.createElement("ul");
+      list.id = "hikikomori-note-article-list-items";
       const oneAuthor = snapshot.articles.every(item => item.userName === snapshot.articles[0].userName);
       for (const item of snapshot.articles) {
         const row = doc.createElement("li"), link = doc.createElement("a");
@@ -225,14 +241,40 @@
         row.append(link);
         list.append(row);
       }
-      aside.append(actions, heading, list);
-      doc.body.append(aside);
-      if (scroll) list.scrollTop = scroll;
-      const current = list.querySelector('[aria-current="page"]');
-      if (current) {
-        const itemBox = current.getBoundingClientRect(), listBox = list.getBoundingClientRect();
-        if (itemBox.top < listBox.top || itemBox.bottom > listBox.bottom) list.scrollTop += itemBox.top - listBox.top;
+      let hasShownList = false;
+      function restoreList() {
+        list.scrollTop = scroll ?? 0;
+        if (hasShownList) return;
+        hasShownList = true;
+        const current = list.querySelector('[aria-current="page"]');
+        if (current) {
+          const itemBox = current.getBoundingClientRect(), listBox = list.getBoundingClientRect();
+          if (itemBox.top < listBox.top || itemBox.bottom > listBox.bottom) list.scrollTop += itemBox.top - listBox.top;
+        }
       }
+      function display() {
+        const showList = displayMode === "list";
+        actions.hidden = displayMode === "button";
+        heading.hidden = list.hidden = !showList;
+        aside.setAttribute("data-display", displayMode);
+        toggle.setAttribute("aria-expanded", String(showList));
+        toggle.setAttribute("aria-label", displayAction[displayMode]);
+        toggle.title = displayAction[displayMode];
+      }
+      toggle.onclick = () => {
+        const body = article && noteUi.currentArticleBody(article.articleId);
+        if (!body || pane !== aside) return;
+        rememberScroll();
+        displayMode = displayModes[(displayModes.indexOf(displayMode) + 1) % displayModes.length];
+        void platform.saveArticleListDisplay?.(displayMode).catch(() => {});
+        display();
+        layout(body);
+        if (displayMode === "list" && !aside.hidden) restoreList();
+      };
+      aside.append(toolbar, heading, list);
+      display();
+      doc.body.append(aside);
+      if (displayMode === "list") restoreList();
       return aside;
     }
     function layout(body) {
@@ -240,22 +282,24 @@
       const width = Math.floor(Math.min(maximumWidth, doc.documentElement.clientWidth - right - gap * 2));
       if (width < minimumWidth) {
         if (pane && !pane.hidden) {
-          scroll = pane.querySelector("ul").scrollTop;
+          rememberScroll();
           pane.hidden = true;
         }
         return;
       }
-      const size = width + "px";
+      const size = displayMode === "button" ? "max-content" : width + "px";
       if (!pane?.isConnected) pane = render(size);
       if (pane.style.width !== size) pane.style.width = size;
       if (pane.hidden) {
         pane.hidden = false;
-        pane.querySelector("ul").scrollTop = scroll ?? 0;
+        if (displayMode === "list") pane.querySelector("ul").scrollTop = scroll ?? 0;
       }
     }
     function read(current, mayRetry) {
       account = noteUi.magazineAccount();
-      void platform.articleList("read-article-list", { pageUrl, arrival, account }).then(result => {
+      const loadingDisplay = platform.loadArticleListDisplay?.().catch(() => undefined);
+      const loadingList = platform.articleList("read-article-list", { pageUrl, arrival, account });
+      void Promise.all([loadingList, loadingDisplay]).then(([result, savedDisplay]) => {
         if (current !== revision || win.location.href !== pageUrl) return;
         const next = result?.snapshot;
         // 先に本文側の要求が着いた場合に備え、対応一覧を起点とする場合だけ一度読み直す。
@@ -270,6 +314,7 @@
           return;
         }
         if (!result?.waitForAccount) clearHandoff();
+        if (displayModes.includes(savedDisplay)) displayMode = savedDisplay;
         snapshot = next;
         currentItem = next?.articles.find(item => item.articleId === article.articleId);
         const body = noteUi.currentArticleBody(article.articleId);

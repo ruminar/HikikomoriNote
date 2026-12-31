@@ -521,3 +521,73 @@ test("狭幅でも一覧を読み込み、拡大・縮小時には再取得せ�
   pane.update(false, first);
   assert.equal(doc.querySelector("aside"), null);
 });
+
+test("中点で三段階を循環し、一覧スクロールと次の文書での表示段階を復元する", async () => {
+  const local = {}, writes = [];
+  let reads = 0;
+  async function openArticle() {
+    const { context, doc, win, ui } = domFixture(
+      '<article id="note-article"><div data-note-key="n1"><div id="note-body" data-name="body"></div></div></article>'
+    );
+    const body = doc.querySelector('[id="note-body"]');
+    body.getBoundingClientRect = () => ({ width: 620, right: 890 });
+    doc.documentElement.clientWidth = 1440;
+    context.chrome = {
+      storage: { local: {
+        get: async key => ({ [key]: local[key] }),
+        set: async values => { Object.assign(local, values); writes.push(local.articleListDisplay); }
+      } }
+    };
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../src/platform/browser-api.js"), "utf8"), context);
+    const { loadArticleListDisplay, saveArticleListDisplay } = context.HikikomoriNotePlatform;
+    const pane = context.HikikomoriNoteArticleListPane.create(doc, win, {
+      loadArticleListDisplay, saveArticleListDisplay,
+      async articleList() { reads++; return { snapshot: snapshot(magazine, "magazine", first, true) }; }
+    }, ui);
+    pane.update(true, first);
+    await settle();
+    const aside = doc.querySelector("aside");
+    return {
+      doc, pane, aside,
+      toggle: aside.querySelector('[class~="hikikomori-note-article-list-toggle"]'),
+      actions: aside.querySelector('[class~="hikikomori-note-article-list-actions"]'),
+      heading: aside.querySelector("h2"),
+      list: aside.querySelector("ul")
+    };
+  }
+  const firstPage = await openArticle();
+  const { doc, pane, aside, toggle, actions, heading, list } = firstPage;
+  assert.equal(toggle.textContent, "・");
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(actions.querySelector("button").textContent, "並び替え・削除");
+  assert.equal(actions.querySelector("a").href, magazine);
+  list.scrollTop = 75;
+  toggle.fire("click");
+  assert.equal(aside.getAttribute("data-display"), "actions");
+  assert.equal(actions.hidden, false);
+  assert.equal(heading.hidden, true);
+  assert.equal(list.hidden, true);
+  toggle.fire("click");
+  assert.equal(aside.getAttribute("data-display"), "button");
+  assert.equal(actions.hidden, true);
+  assert.equal(aside.style.width, "max-content");
+  list.scrollTop = 0;
+  doc.documentElement.clientWidth = 1100;
+  pane.update(true, first);
+  assert.equal(aside.hidden, true);
+  doc.documentElement.clientWidth = 1440;
+  pane.update(true, first);
+  assert.equal(aside.hidden, false);
+  assert.equal(aside.getAttribute("data-display"), "button");
+  assert.equal(reads, 1);
+  const reloaded = await openArticle();
+  assert.equal(reloaded.aside.getAttribute("data-display"), "button");
+  assert.equal(reloaded.actions.hidden, true);
+  assert.equal(reloaded.toggle.getAttribute("aria-label"), "記事一覧を開く");
+  toggle.fire("click");
+  assert.equal(aside.getAttribute("data-display"), "list");
+  assert.equal(aside.style.width, "320px");
+  assert.equal(list.hidden, false);
+  assert.equal(list.scrollTop, 75);
+  assert.deepEqual(writes, ["actions", "button", "list"]);
+});

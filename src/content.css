@@ -361,7 +361,28 @@ form[data-hikikomori-note-search-clear-layout] > [data-name="Field"] { flex: 1; 
   font-size: 14px;
 }
 .hikikomori-note-article-list[hidden] { display: none !important; }
-.hikikomori-note-article-list-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.hikikomori-note-article-list[data-display="button"] { border-color: transparent; background: transparent; }
+.hikikomori-note-article-list-toolbar { display: flex; align-items: flex-start; gap: 8px; }
+.hikikomori-note-article-list-actions { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; gap: 6px; }
+.hikikomori-note-article-list :is(.hikikomori-note-article-list-actions, h2, ul)[hidden] { display: none !important; }
+.hikikomori-note-article-list-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 30px;
+  block-size: 30px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 1px solid var(--color-border-default, GrayText);
+  border-radius: 6px;
+  background: var(--color-background-primary, Canvas);
+  color: inherit;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.hikikomori-note-article-list-toggle:hover { background: var(--color-background-secondary, ButtonFace); }
 .hikikomori-note-article-list-actions :is(a, button) {
   border: 1px solid var(--color-border-default, GrayText);
   border-radius: 6px;
